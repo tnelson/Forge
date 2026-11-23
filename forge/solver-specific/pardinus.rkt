@@ -41,6 +41,12 @@
   (pardinus:read-ack stdout stderr)
   (values all-rels core-map))
 
+; Use lexicographic ordering for tuples of atom indices. 
+(define (index-tuple<? t1 t2)
+  (cond [(null? t1) #f]
+        [(@= (car t1) (car t2)) (index-tuple<? (cdr t1) (cdr t2))]
+        [else (@< (car t1) (car t2))]))
+
 ; Writes a problem (up to end-of-input) to `port` without waiting for acknowledgement. 
 (define (write-kodkod-problem run-name run-spec bitwidth all-atoms solverspec total-bounds bound-lower bound-upper run-constraints port)
   
@@ -94,7 +100,7 @@
                             atom (relation-name rel) all-atoms)
               #:context rel))
           (index-of all-atoms atom))))
-    (define ret (to-tupleset (relation-arity rel) atoms))
+    (define ret (to-tupleset (relation-arity rel) (sort atoms index-tuple<?)))
     ret)
 
   (for ([rel (get-all-rels run-spec)]

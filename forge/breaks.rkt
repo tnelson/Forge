@@ -24,7 +24,7 @@
                          rest cartesian-product empty empty? in-set subset?
                          set-map append* set-member?
                          set-empty? drop-right take-right for/set for*/set filter-not
-                         second set-add match identity))
+                         second set-add match identity remove-duplicates))
 (require/typed forge/shared 
   [get-verbosity (-> Integer)]
   [VERBOSITY_HIGH Integer])
@@ -65,12 +65,13 @@
   (sbound relation lower upper))
 
 ;; N.B. Not to be confused with node/breaking/break
+;; Storing these as a list, not a set, so they keep a fixed order for reproducing issues. 
 (struct break ([sbound : sbound] 
-               [formulas : (Setof node/formula)]) 
+               [formulas : (Listof node/formula)]) 
             #:transparent)
 
-(: make-break (-> sbound (Setof node/formula) break))
-(define (make-break sbound [formulas : (Setof node/formula) (set)]) (break sbound formulas))
+(: make-break (-> sbound (Listof node/formula) break))
+(define (make-break sbound [formulas : (Listof node/formula) '()]) (break sbound formulas))
 
 ; sigs  :: set<sig>
 ; edges :: set<set<sig>>
@@ -117,16 +118,16 @@
 (define break-bound (compose sbound->bound   break-sbound))
 
 
-(: make-exact-break (-> node/expr (Setof Tuple) (Setof node/formula) break))
-(define (make-exact-break relation contents [formulas : (Setof node/formula) (set)])
+(: make-exact-break (-> node/expr (Setof Tuple) (Listof node/formula) break))
+(define (make-exact-break relation contents [formulas : (Listof node/formula) '()])
   (break (sbound relation contents contents) formulas))
 
 (: chain-tuples (-> (Listof FAtom) (Setof Tuple)))
 (define (chain-tuples atoms)
   (if (null? atoms) (set) (list->set (map (ann list (-> FAtom FAtom (Listof FAtom))) (drop-right atoms 1) (cdr atoms)))))
 
-(: make-upper-break (->* (node/expr/relation (Setof Tuple)) ((Setof node/formula)) break))
-(define (make-upper-break relation contents [formulas : (Setof node/formula) (set)])
+(: make-upper-break (->* (node/expr/relation (Setof Tuple)) ((Listof node/formula)) break))
+(define (make-upper-break relation contents [formulas : (Listof node/formula) '()])
   (break (sbound relation (set) contents) formulas))
 
 ;;;;;;;;;;;;;;
@@ -225,9 +226,10 @@
     (define name-to-rel (make-hash))
     (hash-for-each relations-store (λ ([k : node/expr/relation] v) (hash-set! name-to-rel (node/expr/relation-name k) k)))
     (for ([s maybe-list-sigs]) (hash-set! name-to-rel (node/expr/relation-name s) s))
-    ; returns (values new-total-bounds (set->list formulas))
+    
     (define new-total-bounds (ann (list) (Listof bound)))
-    (define formulas (ann (mutable-set) (Setof node/formula)))
+    (define formulas (ann '() (Listof node/formula)))
+    (define (add-formulas! [fs : (Listof node/formula)]) (set! formulas (append formulas fs)))
     ; unextended sets
     (define sigs (list->mutable-set maybe-list-sigs))
 
@@ -340,7 +342,7 @@
             (for ([bkr breakers])
                 (cond [broken
                     (define default ((breaker-make-default bkr)))
-                    (set-union! formulas (break-formulas default))
+                    (add-formulas! (break-formulas default))
                 ][else
                     (define break-graph (breaker-break-graph bkr))
                     (define broken-sigs (break-graph-sigs break-graph))
@@ -349,7 +351,7 @@
                         (set! broken #t)
                     ][else
                         (define default ((breaker-make-default bkr)))
-                        (set-union! formulas (break-formulas default))
+                        (add-formulas! (break-formulas default))
                     ])
                 ])
             )
@@ -441,12 +443,12 @@
             ; do break
             (define break ((breaker-make-break breaker)))
             (cons! new-total-bounds (break-bound break))
-            (set-union! formulas (break-formulas break))]
+            (add-formulas! (break-formulas break))]
         [else
             ; do default break
             (define default ((breaker-make-default breaker)))
             (cons! new-total-bounds (sbound->bound (break-sbound default)))
-            (set-union! formulas (break-formulas default))
+            (add-formulas! (break-formulas default))
         ])
     )
 
@@ -473,7 +475,7 @@
       (printf "~nBreakers ran.~n        New total bounds:~a~n        New formulas:~a~n" 
         new-total-bounds formulas))
 
-    (values new-total-bounds (set->list formulas)))
+    (values new-total-bounds (remove-duplicates formulas)))
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;;;; Strategy Combinators ;;;;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -529,7 +531,7 @@
                         (define bound (sbound rel lower upper))
 
                         (define sub-formulas (break-formulas sub-break))                        
-                        (define formulas (for/set : (Setof node/formula) ([f sub-formulas])                            
+                        (define formulas (for/list : (Listof node/formula) ([f sub-formulas])                            
                             (quantified-formula info 'all 
                               (map (ann cons (-> node/expr/quantifier-var node/expr (Pairof node/expr/quantifier-var node/expr))) 
                                    vars prefix) f)
@@ -553,7 +555,7 @@
                             (break-formulas sub-break)
                         ))
                         ; wrap each formula in foralls for each prefix rel 
-                        (define formulas (for/set : (Setof node/formula) ([f sub-formulas])
+                        (define formulas (for/list : (Listof node/formula) ([f sub-formulas])
                             (quantified-formula info 'all 
                                (map (ann cons (-> node/expr/quantifier-var node/expr (Pairof node/expr/quantifier-var node/expr)))
                                     vars prefix) f)
@@ -565,7 +567,7 @@
                 (λ ()
                     (define sub-break ((breaker-make-default sub-breaker)));
                     (define sub-formulas (break-formulas sub-break))                                          
-                    (define formulas (for/set : (Setof node/formula) ([f sub-formulas])
+                    (define formulas (for/list : (Listof node/formula) ([f sub-formulas])
                         (quantified-formula info 'all 
                           (map (ann cons (-> node/expr/quantifier-var node/expr (Pairof node/expr/quantifier-var node/expr))) 
                                vars prefix) f)
@@ -591,9 +593,9 @@
     (define x (node/expr/quantifier-var (just-location-info loc) 1 'x 'x 'one))
     (breaker pri
         (break-graph (set sig) (set))
-        (λ () (make-exact-break rel (chain-tuples atoms) (set)))
+        (λ () (make-exact-break rel (chain-tuples atoms) '()))
         
-        (λ () (break (bound->sbound bound) (if (null? atoms) (set) (set
+        (λ () (break (bound->sbound bound) (if (null? atoms) '() (list
             (quantified-formula info 'some (list (cons init sig)) (&&/func #:info info
                 (multiplicity-formula info 'no (join/func #:info info rel init))
                 (quantified-formula info 'all (list (cons x (-/func #:info info sig init)))
@@ -624,14 +626,14 @@
                 (set) ;(set (take atoms 2))
                 (chain-tuples atoms)
             )
-            (set
+            (list
                 (multiplicity-formula info 'lone 
                   (set/func #:info info (list (cons init sig)) (&&/func #:info info
                     (multiplicity-formula info 'no (join/func #:info info rel init))
                     (multiplicity-formula info 'some (join/func #:info info init rel)))))
             )
         ))
-        (λ () (break (bound->sbound bound) (set
+        (λ () (break (bound->sbound bound) (list
             (multiplicity-formula info 'lone (-/func #:info info (join/func #:info info rel sig) (join/func #:info info sig rel)))    ; lone init
             (multiplicity-formula info 'lone (-/func #:info info (join/func #:info info sig rel) (join/func #:info info rel sig)))    ; lone term
             (multiplicity-formula info 'no (&/func #:info info iden (^/func #:info info rel)))   ; acyclic
@@ -666,7 +668,7 @@
              (quantified-formula (just-location-info loc) 'all
                                   (list (cons a (first rllst)))
                                   (funcformula (rest rllst) (cons a quantvarlst))))]))
-    (define formulas (set (funcformula rel-list (list))))
+    (define formulas (list (funcformula rel-list (list))))
     
         (breaker pri 
             (break-graph (set) (set))
@@ -701,7 +703,7 @@
                                                  (list (cons a (first rllst)))
                                                  (pfuncformula (rest rllst) (cons a quantvarlst))))]))
                 (define pf-fmla (pfuncformula rel-list (list)))
-                (define formulas (set pf-fmla))
+                (define formulas (list pf-fmla))
                 
         (breaker pri
             (break-graph (set) (set))
@@ -719,8 +721,8 @@
     (breaker pri
       (break-graph (set) (set))    
       ; Pass the computed bound through unchanged
-      (λ () (break (bound->sbound bound) (set)))
-      (λ () (break (bound->sbound bound) (set)))
+      (λ () (break (bound->sbound bound) '()))
+      (λ () (break (bound->sbound bound) '()))
       )
     (raise (format "Internal error in breaks.defaultStrategy. Given: ~a; from:~a~n" rel loc)))))
 
@@ -737,7 +739,7 @@
     (define ((with-frozen make))
       (define b (make))
       (define frozen (always/func (=/func (node/expr/op-on-exprs/prime empty-nodeinfo (node/expr-arity r) (list r)) r)))
-      (break (break-sbound b) (set-add (break-formulas b) frozen)))
+      (break (break-sbound b) (append (break-formulas b) (list frozen))))
     (if (node/expr/relation-is-variable r)
         (breaker pri (breaker-break-graph bkr) (with-frozen (breaker-make-break bkr)) (with-frozen (breaker-make-default bkr)))
         bkr)))
