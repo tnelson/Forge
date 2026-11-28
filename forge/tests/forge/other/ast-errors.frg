@@ -230,9 +230,9 @@ fun baseline[x: Thread]: set Location {World.loc'[x]}
 
 test expect {
     non_equiv1: {some x: Thread | baseline[x] != World'.loc[x]} 
-      is forge_error "Prime operator used in non-temporal context"
+      is forge_error "Prime operator encloses an expression that can never change over time"
     non_equiv2: {some x: Thread | baseline[x] != World.loc[x']} 
-      is forge_error "Prime operator used in non-temporal context"
+      is forge_error "Prime operator encloses an expression that can never change over time"
     non_equiv3: {some x: Thread | baseline[x] != (World.loc)'[x]} 
       is unsat
     -- Nothing to do with priming; this one should give an empty-join error
@@ -242,5 +242,5 @@ test expect {
       is unsat
 
     prime_nonvar_comprehension: { some {t: Thread | some s: Thread | s = t}' }
-      is forge_error "Prime operator used in non-temporal context"
+      is forge_error "Prime operator encloses an expression that can never change over time"
 }

@@ -90,7 +90,7 @@
   (struct-copy nodeinfo ninfo
                [annotations (if (nodeinfo-annotations ninfo)
                                 ; functional update (i.e., doesn't change ninfo)
-                                (hash-set ninfo key value)
+                                (hash-set (nodeinfo-annotations ninfo) key value)
                                 ; manufacture a new hash with this single key-value pair in it
                                 (hash key value))]))
 

@@ -10,7 +10,7 @@
   (prefix-in @ (only-in racket -> >= - > ->*))
   racket/list
   racket/match
-  (only-in racket/string string-join)
+  (only-in racket/string string-join string-trim)
   (except-in racket/set set)
   (only-in racket/contract define/contract or/c listof any))
 
@@ -170,6 +170,41 @@
 (define (assocify a-pair)  
   (list (car a-pair) (cdr a-pair)))
 
+; Issue a warning if a temporal operator's arguments can't vary over time (i.e., aren't `var`).
+; The search needs to exclude some cases, however: the implicit `always` wrapped around implicit constraints, 
+; and constants like (literal) true. Only the innermost temporal operator will throw such a warning. 
+(define warned-temporal-variance-locs (make-hash))
+(define (mentions-user-relation? args)
+  (for/or ([arg args])
+    (pair? (collect arg (lambda (n ctxt) (and (node/expr/relation? n)
+                                              (not (member (node/expr/relation-name n) '("Int" "succ")))))
+                    #:order 'pre-order))))
+(define (contains-temporal-operator? args)
+  (for/or ([arg args])
+    (pair? (collect arg (lambda (n ctxt)
+                          (or (node/expr/op-on-exprs/prime? n)
+                              (node/formula/op-on-formulas/always? n) (node/formula/op-on-formulas/eventually? n)
+                              (node/formula/op-on-formulas/until? n) (node/formula/op-on-formulas/releases? n)
+                              (node/formula/op-on-formulas/next_state? n) (node/formula/op-on-formulas/historically? n)
+                              (node/formula/op-on-formulas/once? n) (node/formula/op-on-formulas/prev_state? n)
+                              (node/formula/op-on-formulas/since? n) (node/formula/op-on-formulas/triggered? n)))
+                    #:order 'pre-order))))
+(define (warn-if-no-temporal-variance run-or-state formula opname quantvars args checker-hash)
+  (define loc-key (or (nodeinfo-loc (node-info formula)) formula))
+  (unless (or (get-annotation (node-info formula) 'implicit-always)
+              (hash-ref warned-temporal-variance-locs loc-key #f)
+              (not (mentions-user-relation? args))
+              (contains-temporal-operator? args)
+              (get-temporal-variance run-or-state formula quantvars args checker-hash))
+    (hash-set! warned-temporal-variance-locs loc-key #t)
+    (raise-forge-warning
+     #:msg (if (equal? (length args) 1)
+               (format "Temporal operator `~a` encloses a formula that can never change over time: ~a."
+                       opname (string-trim (deparse (first args))))
+               (format "Temporal operator `~a` encloses formulas that can never change over time: ~a."
+                       opname (string-join (map (lambda (a) (string-trim (deparse a))) args) "; ")))
+     #:context formula)))
+
 ; This function isn't technically needed at the moment: every branch just recurs
 ; However, keeping the structure here for easy addition of new checks
 (define/contract (checkFormulaOp run-or-state formula quantvars args checker-hash)
@@ -191,62 +226,72 @@
      (check-and-output formula
                        node/formula/op-on-formulas/always
                        checker-hash
-                       (for-each (lambda (x) (checkFormula run-or-state x quantvars checker-hash)) args))]
+                       (for-each (lambda (x) (checkFormula run-or-state x quantvars checker-hash)) args))
+     (warn-if-no-temporal-variance run-or-state formula 'always quantvars args checker-hash)]
     [(? node/formula/op-on-formulas/eventually?)
      (check-temporal-mode run-or-state formula)
      (check-and-output formula
                        node/formula/op-on-formulas/eventually
                        checker-hash
-                       (for-each (lambda (x) (checkFormula run-or-state x quantvars checker-hash)) args))]
+                       (for-each (lambda (x) (checkFormula run-or-state x quantvars checker-hash)) args))
+     (warn-if-no-temporal-variance run-or-state formula 'eventually quantvars args checker-hash)]
     [(? node/formula/op-on-formulas/until?)
      (check-temporal-mode run-or-state formula)
      (check-and-output formula
                        node/formula/op-on-formulas/until
                        checker-hash
-                       (for-each (lambda (x) (checkFormula run-or-state x quantvars checker-hash)) args))]
+                       (for-each (lambda (x) (checkFormula run-or-state x quantvars checker-hash)) args))
+     (warn-if-no-temporal-variance run-or-state formula 'until quantvars args checker-hash)]
     [(? node/formula/op-on-formulas/releases?)
      (check-temporal-mode run-or-state formula)
      (check-and-output formula
                        node/formula/op-on-formulas/releases
                        checker-hash
-                       (for-each (lambda (x) (checkFormula run-or-state x quantvars checker-hash)) args))]
+                       (for-each (lambda (x) (checkFormula run-or-state x quantvars checker-hash)) args))
+     (warn-if-no-temporal-variance run-or-state formula 'releases quantvars args checker-hash)]
     [(? node/formula/op-on-formulas/next_state?)
      (check-temporal-mode run-or-state formula)
      (check-and-output formula
                        node/formula/op-on-formulas/next_state
                        checker-hash
-                       (for-each (lambda (x) (checkFormula run-or-state x quantvars checker-hash)) args))]
+                       (for-each (lambda (x) (checkFormula run-or-state x quantvars checker-hash)) args))
+     (warn-if-no-temporal-variance run-or-state formula 'next_state quantvars args checker-hash)]
     
     [(? node/formula/op-on-formulas/historically?)
      (check-temporal-mode run-or-state formula)
      (check-and-output formula
                        node/formula/op-on-formulas/historically
                        checker-hash
-                       (for-each (lambda (x) (checkFormula run-or-state x quantvars checker-hash)) args))]
+                       (for-each (lambda (x) (checkFormula run-or-state x quantvars checker-hash)) args))
+     (warn-if-no-temporal-variance run-or-state formula 'historically quantvars args checker-hash)]
     [(? node/formula/op-on-formulas/once?)
      (check-temporal-mode run-or-state formula)
      (check-and-output formula
                        node/formula/op-on-formulas/once
                        checker-hash
-                       (for-each (lambda (x) (checkFormula run-or-state x quantvars checker-hash)) args))]
+                       (for-each (lambda (x) (checkFormula run-or-state x quantvars checker-hash)) args))
+     (warn-if-no-temporal-variance run-or-state formula 'once quantvars args checker-hash)]
     [(? node/formula/op-on-formulas/prev_state?)
      (check-temporal-mode run-or-state formula)
      (check-and-output formula
                        node/formula/op-on-formulas/prev_state
                        checker-hash
-                       (for-each (lambda (x) (checkFormula run-or-state x quantvars checker-hash)) args))]
+                       (for-each (lambda (x) (checkFormula run-or-state x quantvars checker-hash)) args))
+     (warn-if-no-temporal-variance run-or-state formula 'prev_state quantvars args checker-hash)]
     [(? node/formula/op-on-formulas/since?)
      (check-temporal-mode run-or-state formula)
      (check-and-output formula
                        node/formula/op-on-formulas/since
                        checker-hash
-                       (for-each (lambda (x) (checkFormula run-or-state x quantvars checker-hash)) args))]
+                       (for-each (lambda (x) (checkFormula run-or-state x quantvars checker-hash)) args))
+     (warn-if-no-temporal-variance run-or-state formula 'since quantvars args checker-hash)]
     [(? node/formula/op-on-formulas/triggered?)
      (check-temporal-mode run-or-state formula)
      (check-and-output formula
                        node/formula/op-on-formulas/triggered
                        checker-hash
-                       (for-each (lambda (x) (checkFormula run-or-state x quantvars checker-hash)) args))]
+                       (for-each (lambda (x) (checkFormula run-or-state x quantvars checker-hash)) args))
+     (warn-if-no-temporal-variance run-or-state formula 'triggered quantvars args checker-hash)]
     
     ; AND 
      [(? node/formula/op-on-formulas/&&?)
@@ -476,7 +521,7 @@
                               (if (equal? type 'none) 'lone 'set)
                               ; If any of the sigs are "var", then univ and iden may vary.
                               (if (and (member type '(univ iden))
-                                       (not (empty? (andmap (lambda (s) (node/expr/relation-is-variable s)) (get-sigs run-or-state)))))
+                                       (ormap (lambda (s) (node/expr/relation-is-variable s)) (get-sigs run-or-state)))
                                   #t #f) 
                               (let ([prims (primify run-or-state 'univ)])
                               (cond [(equal? arity 1) (get-top-levels (map list prims) run-or-state)]
@@ -632,7 +677,7 @@
                                (expression-type-temporal-variance expression)
                                (expression-type-top-level-types expression)))
          (raise-forge-error
-          #:msg (format "Prime operator used in non-temporal context")
+          #:msg (format "Prime operator encloses an expression that can never change over time: ~a." (string-trim (deparse (first args))))
           #:context expr)))]
 
     ; UNION

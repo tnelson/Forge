@@ -104,6 +104,10 @@
 ;;;;;; Forge Commands  ;;;;;;;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
+; Sig declarations are currently hoisted above option lines, so defer issuing warnings 
+; until (perhaps) a verbosity has been declared. 
+(define pending-sig-warnings (box '()))
+
 (define/contract (make-sig [raw-name #f]
                            #:one [one #f]
                            #:lone [lone #f]
@@ -126,6 +130,14 @@
   
   (when (and one lone)
     (raise-user-error (format "Sig ~a cannot be both 'one' and 'lone'." name)))
+  
+  ; A `one` sig is treated as static, since it is implemented with lower-bounds, not constraints.
+  (when (and one is-var)
+    (set-box! pending-sig-warnings
+              (cons (thunk (raise-forge-warning
+                            #:msg (format "var has no effect when applied to a one sig; ~a cannot vary over time" name)
+                            #:context node-info))
+                    (unbox pending-sig-warnings))))
 
   (Sig node-info ; info
         
@@ -137,7 +149,7 @@
        (thunk (list (symbol->string name))) ; typelist 
 
        (if extends (symbol->string (Sig-name extends)) "univ") ; parent 
-       is-var ; is-variable
+       (and (not one) is-var) ; is-variable
 
        name
        one
@@ -273,7 +285,7 @@
              (values (@max 0 (if inclusive? n (add1 n))) #f)))
        (fail-unless (format "Cardinality bound on ~a cannot be satisfied." (relation-name rel))
                     (or (not max-scope) (>= max-scope 0)))
-       (values (update-scope scope rel (Range min-scope max-scope) bind) bound)]
+       (values (update-user-scope scope rel (Range min-scope max-scope) bind) bound)]
       [_ (fail-unless "Invalid cardinality bound: expected #name on the left-hand side")]))
   
   ; Lang-specific instance checker
@@ -345,7 +357,7 @@
                [int? (equal? (relation-name left-rel) "Int")]
                [new-scope (if int?
                               (update-bitwidth scope exact)
-                              (update-scope scope left-rel (Range exact exact) bind))]
+                              (update-user-scope scope left-rel (Range exact exact) bind))]
                ; Later bounding-expressions are evaluated _after_ any `#Int = k` binding. 
                [new-bound (if int?
                               (struct-copy Bound bound
@@ -551,6 +563,15 @@
   (struct-copy Scope scope
                [sig-scopes (hash-set (Scope-sig-scopes scope) name (Range min-scope max-scope))]))
 
+; Update numeric scopes in a command and/or cardinalities in an `inst`.
+; As in Alloy, when a numeric scope is given for a non-top-level var sig, error. 
+(define (update-user-scope scope sig given context)
+  (when (and (Sig? sig) (Sig-extends sig) (node/expr/relation-is-variable sig))
+    (raise-forge-error
+     #:msg (format "Mutable sig ~a is not top-level thus cannot have scopes assigned." (Sig-name sig))
+     #:context context))
+  (update-scope scope sig given context))
+
 ; used by make-run and make-check and make-test
 ; so that they can call run-from-state and check-from-state and test-from-state
 (define/contract (make-state-for-run #:sigs [sigs-input (list)]
@@ -633,11 +654,18 @@
            [(list sig upper)
             (if (equal? sig Int)
                 (update-bitwidth scope upper)
-                (update-scope scope sig (Range 0 upper) command))]
+                (update-user-scope scope sig (Range 0 upper) command))]
            [(list sig lower upper)
-            (if (equal? sig Int)
-                (update-bitwidth scope upper)
-                (update-scope scope sig (Range lower upper) command))]
+            (define new-scope
+              (if (equal? sig Int)
+                  (update-bitwidth scope upper)
+                  (update-user-scope scope sig (Range lower upper) command)))
+            ; As in Alloy, a `var` sig may not have an exact scope.
+            (when (and (node/expr/relation-is-variable sig) (equal? lower upper) (> lower 0))
+              (raise-forge-error
+               #:msg (format "Sig ~a is variable thus its scope cannot be exact." (Sig-name sig))
+               #:context command))
+            new-scope]
            [_ (raise (format "Invalid scope: ~a" triple))]))]))
 
   (define/contract scope-with-ones Scope?
@@ -665,6 +693,9 @@
   (define-values (scope-before-derivation bounds) 
     ((Inst-func wrapped-bounds-inst) scope-with-ones default-bounds))
   (define scope (derive-abstract-scopes scope-before-derivation (get-sigs state) command))
+
+  (for ([warn (reverse (unbox pending-sig-warnings))]) (warn))
+  (set-box! pending-sig-warnings '())
 
   ; If a command gives scopes for some sigs, but fails to provide one for a top-level sig, 
   ; Forge uses the default size for the top-level sig. Alloy would throw an error here, 

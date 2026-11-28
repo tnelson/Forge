@@ -222,7 +222,10 @@
     (list "mismatched-arg-type-fun-codomain-int.frg" #rx"The output of function f is of incorrect type")
 
     ;; priming error tests
-    (list "priming-basic.frg" #rx"Prime operator used in non-temporal context")
+    (list "priming-basic.frg" #rx"Prime operator encloses an expression that can never change over time: parent")
+    (list "temporal-repeat-prime.frg" #rx"temporal-repeat-prime.frg:11:.*Prime operator encloses an expression that can never change over time")
+    (list "temporal-op-nonvar.frg" #rx"^(?!.*Temporal operator.*Temporal operator).*temporal-op-nonvar.frg:12:[^\n]*Temporal operator `eventually` encloses a formula that can never change over time")
+    (list "temporal-prev-nonvar.frg" #rx"^(?!.*Temporal operator.*Temporal operator).*temporal-prev-nonvar.frg:15:[^\n]*Temporal operator `prev_state` encloses a formula that can never change over time")
 
     ;; The "is theorem" test construct is temporarily disabled in favor of "is checked";
     ;; it will be re-enabled for complete solver backends only

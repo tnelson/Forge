@@ -345,7 +345,8 @@
   (: maybe-alwaysify (-> node/formula node/formula))
   (define (maybe-alwaysify fmla)
     (if (equal? 'temporal (get-option run-spec 'problem_type))
-        (always/func #:info (node-info fmla) fmla)
+        ; Annotate the outer `always` to indicate it was added here. 
+        (always/func #:info (update-annotation (node-info fmla) 'implicit-always #t) fmla)
         fmla))
   
   ; If in temporal mode, need to always-ify the auto-generated constraints but not the

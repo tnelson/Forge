@@ -81,7 +81,7 @@
         ;; Other exports
         relation-arity just-location-info quantified-formula multiplicity-formula empty-nodeinfo
         join/func one/func build-box-join univ none raise-forge-error raise-forge-warning &&/func &/func ||/func +/func
-        -/func =/func */func iden ^/func set/func relation-name always/func maybe-and->list
+        -/func =/func */func iden ^/func set/func relation-name always/func maybe-and->list update-annotation
         int=/func int</func int/func card/func in/func true-formula false-formula no/func
         lone/func ->/func some/func !/func add/func sum/func sing/func var ite/func atom/func
         Decl Decls ASTConstructor)
@@ -219,6 +219,7 @@
   [^/func (->* (node/expr) (#:info nodeinfo) node/expr)]
   [set/func (->* ((Listof Decl) node/formula) (#:info nodeinfo) node/expr/comprehension)]
   [always/func (->* (node/formula) (#:info nodeinfo) node/formula)]
+  [update-annotation (-> nodeinfo Symbol Any nodeinfo)]
   [int=/func (->* (node/int node/int) (#:info nodeinfo) node/formula)]
   [int</func (->* (node/int node/int) (#:info nodeinfo) node/formula)]
   [int/func (->* (Integer) (#:info nodeinfo) node/int/constant)]
