@@ -1203,8 +1203,10 @@
     (raise-user-error (format "Setting option ~a requires ~a; received ~a"
                               option (hash-ref option-types-names option) value)))
 
+  ; If a path is complete, just use it. Otherwise resolve it against original-path.
   (define (translate-single-path p)
-    (path->string (build-path original-path (string->path p))))
+    (define as-path (string->path p))
+    (path->string (if (complete-path? as-path) as-path (build-path original-path as-path))))
   
   (define/contract new-options (hash/c symbol? any/c)
     (cond
@@ -1215,7 +1217,7 @@
        (hash-set options option value)]
       [(equal? option 'solver)
        (hash-set options 'solver (if (and (string? value) original-path)
-                             (path->string (build-path original-path (string->path value)))
+                             (translate-single-path value)
                              value))]
       [(equal? option 'run_sterling)
        (hash-set options 'run_sterling (cond

@@ -226,6 +226,17 @@
     (list "temporal-repeat-prime.frg" #rx"temporal-repeat-prime.frg:11:.*Prime operator encloses an expression that can never change over time")
     (list "temporal-op-nonvar.frg" #rx"^(?!.*Temporal operator.*Temporal operator).*temporal-op-nonvar.frg:12:[^\n]*Temporal operator `eventually` encloses a formula that can never change over time")
     (list "temporal-prev-nonvar.frg" #rx"^(?!.*Temporal operator.*Temporal operator).*temporal-prev-nonvar.frg:15:[^\n]*Temporal operator `prev_state` encloses a formula that can never change over time")
+    
+    (list "temporal-binary-nonvar.frg"
+          (pregexp (string-append
+                    "^(?!(.*Temporal operator){7})"
+                    ".*temporal-binary-nonvar.frg:15:[^\n]*Temporal operator `until` has a right-hand side that can never change over time, so its left-hand side has no effect: \\(not \\(some n : Node \\| n in n.\\^next\\)\\)"
+                    ".*temporal-binary-nonvar.frg:16:[^\n]*Temporal operator `releases` has a right-hand side"
+                    ".*temporal-binary-nonvar.frg:17:[^\n]*Temporal operator `since` has a right-hand side"
+                    ".*temporal-binary-nonvar.frg:18:[^\n]*Temporal operator `triggered` has a right-hand side"
+                    ".*temporal-binary-nonvar.frg:19:[^\n]*Temporal operator `until` has a right-hand side"
+                    ".*temporal-binary-nonvar.frg:20:[^\n]*Temporal operator `until` has a right-hand side")))
+    (list "var-one-sig-warning.frg" #rx"var-one-sig-warning.frg:8:12[^\n]*var has no effect when applied to a one sig; Sun cannot vary over time")
 
     ;; The "is theorem" test construct is temporarily disabled in favor of "is checked";
     ;; it will be re-enabled for complete solver backends only
@@ -237,8 +248,10 @@
     (list "bad_option_type.frg" #rx"requires an integer from 0 to 2")
     ;; Bad enum member 
     (list "bad_option_enum.frg" #rx"requires one of")
+    (list "target-wrong-solver.frg" #rx"target-wrong-solver.frg:8:[^\n]*option problem_type target requires the PMaxSAT4J solver, but option solver was SAT4J")
     (list "quant-over-set.frg" #rx"quant-over-set.frg:7:10.*Unsupported use of `set` in the declaration of X.*effectively existential")
     (list "paren-application.frg" #rx"paren-application.frg:5:31.*use square brackets: p\\[x\\], not p\\(x\\)")
+    (list "override-empty-join.frg" #rx"override-empty-join.frg:11:[^\n]*Join always results in an empty relation.*Right argument of join \"\\(f \\+\\+ f\\)\"")
     (list "bitwidth-overlap-count.frg" #rx"Upper bound too large for given bit width; Sig: Q, Upper-bound: 9, Max-int: 7. Try a larger bit width")
   ))
 

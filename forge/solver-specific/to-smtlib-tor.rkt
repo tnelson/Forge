@@ -49,7 +49,8 @@
     (printf "to-smtlib-tor: convert-formula: ~a~n" formula))
   (match formula
     [(node/formula/constant info type)
-     (if type 'true 'false)]    
+     ; Racket booleans aren't SMT true/false
+     (if (equal? type 'true) 'true 'false)]
     [(node/fmla/pred-spacer info name args expanded)
      (convert-formula run-or-state expanded relations atom-names quantvars quantvar-types bounds)]
     [(? node/formula/op? op)

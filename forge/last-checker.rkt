@@ -188,20 +188,24 @@
                               (node/formula/op-on-formulas/once? n) (node/formula/op-on-formulas/prev_state? n)
                               (node/formula/op-on-formulas/since? n) (node/formula/op-on-formulas/triggered? n)))
                     #:order 'pre-order))))
+
+; For a binary temporal formula to be non-var, it suffices for the RHS alone to be non-var.
 (define (warn-if-no-temporal-variance run-or-state formula opname quantvars args checker-hash)
   (define loc-key (or (nodeinfo-loc (node-info formula)) formula))
+  (define binary? (equal? (length args) 2))
+  (define judged (if binary? (list (second args)) args))
   (unless (or (get-annotation (node-info formula) 'implicit-always)
               (hash-ref warned-temporal-variance-locs loc-key #f)
-              (not (mentions-user-relation? args))
-              (contains-temporal-operator? args)
-              (get-temporal-variance run-or-state formula quantvars args checker-hash))
+              (not (mentions-user-relation? judged))
+              (contains-temporal-operator? judged)
+              (get-temporal-variance run-or-state formula quantvars judged checker-hash))
     (hash-set! warned-temporal-variance-locs loc-key #t)
     (raise-forge-warning
-     #:msg (if (equal? (length args) 1)
+     #:msg (if binary?
+               (format "Temporal operator `~a` has a right-hand side that can never change over time, so its left-hand side has no effect: ~a."
+                       opname (string-trim (deparse (second args))))
                (format "Temporal operator `~a` encloses a formula that can never change over time: ~a."
-                       opname (string-trim (deparse (first args))))
-               (format "Temporal operator `~a` encloses formulas that can never change over time: ~a."
-                       opname (string-join (map (lambda (a) (string-trim (deparse a))) args) "; ")))
+                       opname (string-trim (deparse (first args)))))
      #:context formula)))
 
 ; This function isn't technically needed at the moment: every branch just recurs

@@ -239,6 +239,15 @@
   ; This was originally just Kodkod; some of that terminology remains.
   (define backend (get-option run-spec 'backend))
   (define kind (list backend (get-option run-spec 'problem_type)))
+  
+  ; Pardinus will reject any non-MaxSAT solver in target mode.
+  (when (and (equal? backend 'pardinus)
+             (equal? 'target (get-option run-spec 'problem_type))
+             (not (member (get-option run-spec 'solver) '(default PMaxSAT4J))))
+    (raise-forge-error
+     #:msg (format "option problem_type target requires the PMaxSAT4J solver, but option solver was ~a. Remove the solver option, or set it to PMaxSAT4J."
+                   (get-option run-spec 'solver))
+     #:context run-command))
   (unless (equal? (unbox server-kind) kind) (stop-solver-process!))
   (set-box! server-kind kind)
   ; If the solve cache is on, don't start Pardinus unless it's necessary.

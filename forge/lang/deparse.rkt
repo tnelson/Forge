@@ -241,6 +241,11 @@
         (if (@<= PRIORITY-INTERSECT parent-priority)
             (format "(~a)" joined)
             joined))]
+    [(? node/expr/op-on-exprs/++?)
+     (let ([joined (deparse-nary-infix (node/expr/op-children expr) deparse-expr PRIORITY-PPLUS " ++ ")])
+        (if (@<= PRIORITY-PPLUS parent-priority)
+            (format "(~a)" joined)
+            joined))]
     [(? node/expr/op-on-exprs/->?)
      (let ([joined (deparse-nary-infix (node/expr/op-children expr) deparse-expr PRIORITY-CROSSPROD "->")])
         (if (@<= PRIORITY-CROSSPROD parent-priority)
