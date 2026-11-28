@@ -175,7 +175,6 @@
        ; A message requesting the current data to display to the user.
        ; This message will be sent when the connection is established
        ; (or re-established). Respond in turn with a data message.
-       ; TODO: should we re-enable make-contrast-model-generators?
        (define inst (get-current-instance)) 
        (define id curr-datum-id)
        (define xml (get-xml inst))
@@ -456,7 +455,6 @@
        ; A message requesting the current data to display to the user.
        ; This message will be sent when the connection is established
        ; (or re-established). Respond in turn with a data message.
-       ; TODO: should we re-enable make-contrast-model-generators?
        (when (@>= (get-verbosity) VERBOSITY_STERLING)
          (printf "Ignoring Sterling 'data' request...~n"))
        ]

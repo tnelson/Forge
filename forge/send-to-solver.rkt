@@ -1298,7 +1298,6 @@ Please declare a sufficient scope for ~a."
     ; TODO: optimize by identifying abstract sigs as sum of children
     (: abstract (-> Sig (Listof Sig) node/formula))
     (define (abstract sig extenders)
-      ; TODO : location not correct
       (let* ([loc (nodeinfo-loc (node-info sig))]
             [info (nodeinfo loc 'checklangNoCheck #f)])
 

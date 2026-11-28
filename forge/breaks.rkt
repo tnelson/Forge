@@ -388,11 +388,9 @@
                                              (Pairof node/expr/relation node/expr/relation)))))
         
         ; reduce broken sigs to broken edges between those sigs and the auxiliary 'broken symbol
-        ; TODO: replace 'broken with univ
         (for ([sig broken-sigs]) (cons! edges (cons sig 'broken)))
         ; get all pairs from sets
         (for ([edge-as-set broken-edges])
-            ; TODO: make functional
             (define edge (set->list edge-as-set))
             (define L (length edge))
             (for* ([i (in-range 0 (- L 1))]

@@ -15,8 +15,6 @@
 (sig Node)
 (relation edges (Node Node))
 
-; TODO: error if solver not appropriate for target-orientation
-
 ; Because the macro below uses forge/functional, not forge/core, stateful option setters have no
 ; effect; we need to create Options ourselves
 (define the-options
