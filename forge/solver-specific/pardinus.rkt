@@ -117,8 +117,7 @@
   (define all-rels (get-all-rels run-spec))
   
   ; Keep track of which formula corresponds to which CLI assert
-  ; for highlighting unsat cores. TODO: map back from CLI output
-  ; constraints later
+  ; for highlighting unsat cores.
   (define core-map (make-hash))
   
   (for ([p run-constraints]

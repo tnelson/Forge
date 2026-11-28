@@ -1023,10 +1023,6 @@ Please declare a sufficient scope for ~a."
                             (sort (remove-duplicates lower) tuple<?)
                             (sort (remove-duplicates upper) tuple<?))))))
 
-;; Issue: one sig will overwrite with lower bound, but looking like that's empty if there's 
-;;   an inst block that doesnt define it. Need to make that connection between default and provided.
-;;   TODO  
-
   (values bounds-hash all-atoms))
 
 ; Helper: format atom names with backticks for error messages
@@ -1087,7 +1083,6 @@ Please declare a sufficient scope for ~a."
   (define (get-bound-upper rel)
     (define pbinding (ann (hash-ref pbindings rel #f) (U False sbound)))
     (and pbinding
-          (sbound-upper pbinding) ;; TODO why duplicate?
           (sbound-upper pbinding)))
   (: get-bound-piecewise (-> node/expr/relation (U False PiecewiseBound)))
   (define (get-bound-piecewise rel)

@@ -482,7 +482,6 @@
           (~optional (~seq #:codomain codomain:codomain-class)
                      #:defaults ([codomain.mexpr #'(mexpr (repeat-product univ (node/expr-arity result))
                                                           (if (> (node/expr-arity result) 1) 'set 'one))])))
-     ; TODO: there is no check-lang in this macro; does that mean that language-level details are lost within a helper fun?
      (define result-syntax
        (with-syntax ([decl-info #`(nodeinfo #,(build-source-location stx) 'checklangNoCheck #f)]
                      [functionname (format-id #'name "~a/func" #'name)]

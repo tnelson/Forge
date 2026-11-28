@@ -1007,9 +1007,8 @@
 ; FunDecl : /FUN-TOK (QualName DOT-TOK)? Name ParaDecls? /COLON-TOK Expr Block
 (define-syntax (NT-FunDecl stx)
   (syntax-parse stx
-  ; TODO: output type declared is currently being lost
-
   ; 0-ary function
+  ; TODO: the declared output type and multiplicity are dropped, so they are never checked.
   [((~datum NT-FunDecl) (~optional (~seq prefix:QualNameClass "."))
                        name:NameClass
                        (~optional output-mult:HelperMultClass)

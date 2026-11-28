@@ -33,7 +33,6 @@
 
 ; Fail unless the run is in temporal mode (last-resort check to prevent use of
 ; temporal operators if temporal engine is not engaged)
-; TODO: are expressions to LHS and RHS of integer comparison not recurred on?
 (define/contract (check-temporal-mode run-or-state a-node)
   (@-> (or/c Run? State? Run-spec?) 
        node?
