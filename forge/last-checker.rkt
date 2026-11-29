@@ -52,9 +52,10 @@
    (lambda (type)
      (define arg-union-of-products (car type)) ; e.g., ( (A) (B) (C) )
      (define arg-position (cadr type))
+     
      ; These products are not necessarily unary. We'll deprimify if they are, but otherwise
      ; the error may not be very pretty. 
-     (define deprimified-arg-union-of-products
+     (define (deprimified-arg-union-of-products)
        (if (and (list? arg-union-of-products)
                 (not (empty? arg-union-of-products))
                 (list? (car arg-union-of-products))
@@ -64,7 +65,7 @@
      
      ; A bit early to do this, but make the code more clear
      (define domain-products (list-ref domain-types arg-position))
-     (define deprimified-domain-products
+     (define (deprimified-domain-products)
        (if (and (list? domain-products)
                 (not (empty? domain-products))
                 (list? (car domain-products))
@@ -79,9 +80,9 @@
           (raise-forge-error
            #:msg (format "Argument ~a of ~a given to ~a ~a is of incorrect type. Expected type in ~a, but argument was in type ~a." 
                          (add1 arg-position) (length args) helper-type name
-                         deprimified-domain-products
+                         (deprimified-domain-products)
                          ; Don't use a-product here because it is a single product only.
-                         deprimified-arg-union-of-products)
+                         (deprimified-arg-union-of-products))
            #:context (apply-record-arg (list-ref args arg-position)))))
       arg-union-of-products))
    arg-types))
