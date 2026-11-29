@@ -253,8 +253,9 @@
      (port-echo err-port (current-error-port) #:title server-name)
      (error (format "~a CLI shut down unexpectedly while evaluating!" server-name))]))
 
-; TODO: echo-port will block if the solver process is still running and nothing
-;   is in the err buffer. But ideally we would be flushing the err buffer on every read.
+; port-echo reads until end-of-file, so use it only after the solver has shut down.
+;   While the solver may still be running, use port-echo-available.
+; TODO: the solver's error log is only shown when something goes wrong (error path)
 
 (define (read-ack port err-port)
   (define result (read port))
@@ -277,5 +278,16 @@
      (error (format "~a CLI shut down unexpectedly while sending problem definition!" server-name))]
     [else
      ; *** FLUSH ERROR OUTPUT FROM WORKER PROCESS ***
-     (port-echo err-port (current-error-port) #:title server-name)
+     (port-echo-available err-port (current-error-port) #:title server-name)
      (error (format "Bad syntax in response from solver: ~a" result))]))
+
+; Echo what the port holds right now (even if no EOF yet, or ever)
+(define (port-echo-available in-port out-port #:title [title #f])
+  (define so-far (open-output-bytes))
+  (define buffer (make-bytes 4096))
+  (let loop ()
+    (define n (read-bytes-avail!* buffer in-port))
+    (when (exact-positive-integer? n)
+      (write-bytes buffer so-far 0 n)
+      (loop)))
+  (port-echo (open-input-bytes (get-output-bytes so-far)) out-port #:title title))

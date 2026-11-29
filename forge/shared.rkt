@@ -143,12 +143,20 @@
        (filter (lambda (k) (not (member k (hash-keys i2)))) (hash-keys i1))
        (filter (lambda (k) (not (member k (hash-keys i1)))) (hash-keys i2)))))
 
+; The longest line size printed before the line is truncated
+(: PORT-ECHO-MAX-LINE Natural)
+(define PORT-ECHO-MAX-LINE 1000)
+
 (: port-echo (->* (Input-Port Output-Port) (#:title String) Void))
 (define (port-echo in-port out-port #:title [title #f])
   (when title
     (fprintf out-port "~a logs:~n" title))
   (for ([ln (in-lines in-port)])
-    (displayln ln out-port)))
+    (define len (string-length ln))
+    (if (> len PORT-ECHO-MAX-LINE)
+        (fprintf out-port "~a ... (~a more characters)~n"
+                 (substring ln 0 PORT-ECHO-MAX-LINE) (- len PORT-ECHO-MAX-LINE))
+        (displayln ln out-port))))
 
 (: java>=1.9? (-> Path-String Boolean))
 (define (java>=1.9? java-exe)
