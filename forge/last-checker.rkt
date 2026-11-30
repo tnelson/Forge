@@ -45,6 +45,16 @@
 
 ; Within this run, do the argument types fall inside the domain types?
 (define (check-helper-args run-or-state helper-type name args arg-types domain-types)    
+  ; These products are not necessarily unary. We'll deprimify if they are, but otherwise
+  ; the error may not be very pretty. *NOTE WELL*: if deprimify will be called on the 
+  ; success path in the future, it should be memoized. 
+  (define (deprimify-if-unary products)
+    (if (and (list? products)
+             (not (empty? products))
+             (list? (car products))
+             (equal? 1 (length (car products))))
+        (map list (deprimify run-or-state (map car products)))
+        products))
   (for-each
    ; Check that each potential type in argument K is contained in the type of parameter K.
    ; These types are represented as a union (list) of products (list).
@@ -52,26 +62,8 @@
    (lambda (type)
      (define arg-union-of-products (car type)) ; e.g., ( (A) (B) (C) )
      (define arg-position (cadr type))
-     
-     ; These products are not necessarily unary. We'll deprimify if they are, but otherwise
-     ; the error may not be very pretty. 
-     (define (deprimified-arg-union-of-products)
-       (if (and (list? arg-union-of-products)
-                (not (empty? arg-union-of-products))
-                (list? (car arg-union-of-products))
-                (equal? 1 (length (car arg-union-of-products))))
-           (map list (deprimify run-or-state (map car arg-union-of-products)))
-           arg-union-of-products))
-     
      ; A bit early to do this, but make the code more clear
      (define domain-products (list-ref domain-types arg-position))
-     (define (deprimified-domain-products)
-       (if (and (list? domain-products)
-                (not (empty? domain-products))
-                (list? (car domain-products))
-                (equal? 1 (length (car domain-products))))
-           (map list (deprimify run-or-state (map car domain-products)))
-           domain-products))
      
      (for-each
       (lambda (a-product)
@@ -80,16 +72,36 @@
           (raise-forge-error
            #:msg (format "Argument ~a of ~a given to ~a ~a is of incorrect type. Expected type in ~a, but argument was in type ~a." 
                          (add1 arg-position) (length args) helper-type name
-                         (deprimified-domain-products)
+                         (deprimify-if-unary domain-products)
                          ; Don't use a-product here because it is a single product only.
-                         (deprimified-arg-union-of-products))
+                         (deprimify-if-unary arg-union-of-products))
            #:context (apply-record-arg (list-ref args arg-position)))))
       arg-union-of-products))
    arg-types))
 
+; Memoization for one top-level last-checker call. 
+; Keyed by quant env -> node -> result (by reference eq)
+(define current-check-memo (make-parameter #f))
+(define (check/memo node quantvars compute)
+  (define memo (current-check-memo))
+  (if memo
+      (hash-ref! (hash-ref! memo quantvars make-hasheq) node compute)
+      (parameterize ([current-check-memo (make-hasheq)])
+        (check/memo node quantvars compute))))
+
+(define (checkFormula run-or-state formula quantvars checker-hash)
+  (check/memo formula quantvars
+              (lambda () (checkFormula-uncached run-or-state formula quantvars checker-hash))))
+(define (checkExpression-mult run-or-state expr quantvars checker-hash)
+  (check/memo expr quantvars
+              (lambda () (checkExpression-mult-uncached run-or-state expr quantvars checker-hash))))
+(define (checkInt run-or-state expr quantvars checker-hash)
+  (check/memo expr quantvars
+              (lambda () (checkInt-uncached run-or-state expr quantvars checker-hash))))
+
 ; Recursive descent for last-minute consistency checking
 ; Catch potential issues not detected by AST construction + generate warnings
-(define/contract (checkFormula run-or-state formula quantvars checker-hash)
+(define/contract (checkFormula-uncached run-or-state formula quantvars checker-hash)
   (@-> (or/c Run? State? Run-spec?)
        (or/c node/formula? node/expr?)
        list?
@@ -424,7 +436,7 @@
 ; For expressions, this descent does two things:
 ;   - collects possible typings of expressions
 ;   - throws syntax errors as needed (using typing info from children)
-(define/contract (checkExpression-mult run-or-state expr quantvars checker-hash)
+(define/contract (checkExpression-mult-uncached run-or-state expr quantvars checker-hash)
   (@-> (or/c Run? State? Run-spec?)
        node/expr?
        list?
@@ -902,7 +914,7 @@
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 ; Walk any integer-expressions, seeking bad literal values etc.
-(define/contract (checkInt run-or-state expr quantvars checker-hash)
+(define/contract (checkInt-uncached run-or-state expr quantvars checker-hash)
   (@-> (or/c Run? State? Run-spec?)
        node/int?
        list?
