@@ -249,6 +249,7 @@
     ;; Bad enum member 
     (list "bad_option_enum.frg" #rx"requires one of")
     (list "target-wrong-solver.frg" #rx"target-wrong-solver.frg:8:[^\n]*option problem_type target requires the PMaxSAT4J solver, but option solver was SAT4J")
+    (list "field-too-large-for-solver.frg" #rx"field-too-large-for-solver.frg:8:[^\n]*Field queens of Board has arity 4, with 261 atoms \\(including integers\\) in this run. The solver supports arity 4 only up to 215 atoms in total")
     (list "quant-over-set.frg" #rx"quant-over-set.frg:7:10.*Unsupported use of `set` in the declaration of X.*effectively existential")
     (list "paren-application.frg" #rx"paren-application.frg:5:31.*use square brackets: p\\[x\\], not p\\(x\\)")
     (list "override-empty-join.frg" #rx"override-empty-join.frg:11:[^\n]*Join always results in an empty relation.*Right argument of join \"\\(f \\+\\+ f\\)\"")
