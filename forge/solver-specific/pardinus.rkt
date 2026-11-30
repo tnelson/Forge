@@ -90,16 +90,19 @@
             (pardinus:product 'none (to-tupleset (sub1 arity) eles)))
         (pardinus:tupleset #:tuples eles)))
 
+  ; Helper to map atom to its position in all-atoms; avoids repeated conversion. 
+  (define atom-index (for/hash ([atom all-atoms] [idx (in-naturals)]) (values atom idx)))
+  
   (define (get-atoms rel atom-names)
     (define atoms 
       (for/list ([tup atom-names])
         (for/list ([atom tup])
-          (unless (member atom all-atoms)
+          (unless (hash-has-key? atom-index atom)
             (raise-forge-error
               #:msg (format "Atom `~a in bounds for ~a is not a member of any sig. Ensure all atoms in field or relation bounds are also declared in a sig bound. (all-atoms: ~a)"
                             atom (relation-name rel) all-atoms)
               #:context rel))
-          (index-of all-atoms atom))))
+          (hash-ref atom-index atom))))
     (define ret (to-tupleset (relation-arity rel) (sort atoms index-tuple<?)))
     ret)
 

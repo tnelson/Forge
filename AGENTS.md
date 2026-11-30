@@ -27,6 +27,8 @@ Label every code comment you add or change by starting it with `CLAUDE:` (e.g., 
 
 Comments must be concise, without narrative statements related to current state. E.g., "This passes with the current fix" would violate this principle because it refers to something ephemeral.
 
+
+
 ## Important Notes
 
 - **Sequence Library**: Now requires explicit `open util/sequences` (breaking change from 2026)
