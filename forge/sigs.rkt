@@ -1,6 +1,7 @@
 #lang racket/base
 
 (require (only-in racket/function thunk)
+         (only-in racket/string string-join)
          (only-in racket/promise delay force)
          (only-in racket/list first second rest empty empty? flatten remove-duplicates last)
          (only-in racket/pretty pretty-print)
@@ -365,6 +366,24 @@
 ; this parameter, make sure it is done in a normal function, not a macro.
 (define helpers-enclosing (make-parameter '()))
 
+; Check whether the parameter list and argument list are the same length. 
+(define (helper-args kind name params args info)
+  (cond [(null? params) (values '() args)]
+        [(equal? (length params) (length args)) (values args '())]
+        [else (raise-forge-error
+               #:msg (format "~a ~a takes ~a argument~a (~a), but was given ~a."
+                             (string-titlecase kind) name (length params) (if (equal? 1 (length params)) "" "s")
+                             (string-join (map symbol->string params) ", ") (length args))
+               #:context info)]))
+
+; Extra arguments apply as a box join would.
+(define (apply-helper-value value extra kind name info)
+  (cond [(null? extra) value]
+        [(procedure? value) (apply value extra)]
+        [else (raise-forge-error
+               #:msg (format "Tried to give arguments to a ~a, but it takes none: ~a." kind name)
+               #:context info)]))
+
 ; Check that parameter names don't shadow existing definitions.
 ; Called at runtime (file load time) when pred/fun is being defined.
 (define (check-param-shadowing! param-names helper-kind helper-name context-info)
@@ -393,7 +412,7 @@
        (define result-stx
          (with-syntax ([functionname (format-id #'name "~a/func" #'name)]
                        ; For 0-arg predicates, produce the AST node immediately.
-                       [(wrap ...) (if (null? (syntax->list #'(decls.name ...))) #'(begin) #'(lambda (decls.name ...)))])
+                       [(wrap ...) (if (null? (syntax->list #'(decls.name ...))) #'(let ([rest-args '()])) #'(lambda rest-args))])
            (quasisyntax/loc stx
              (begin
                ; Check for parameter name shadowing
@@ -411,13 +430,16 @@
                    [name:id
                     (quasisyntax/loc stx2
                       (wrap ...
-                        (functionname decls.name ...
-                                      #:info (nodeinfo
-                                              (inner-unsyntax (build-source-location stx2)) check-lang #f))))]))
+                        (apply functionname rest-args
+                               #:info (nodeinfo
+                                       (inner-unsyntax (build-source-location stx2)) check-lang #f))))]))
                
                ; Break the chain of macro expansions with a runtime procedure.
                ; - "pred spacer" added to record use of predicate along with original argument declarations etc.
-               (define (functionname decls.name ... #:info [the-info #f])
+               (define (functionname #:info [the-info #f] . args)
+                 (define-values (bound extra) (helper-args "predicate" 'name '(decls.name ...) args the-info))
+                 (apply-helper-value (apply build bound #:info the-info) extra "predicate" 'name the-info))
+               (define (build decls.name ... #:info [the-info #f])
                  (unless (or (integer? decls.name) (node/expr? decls.name) (node/int? decls.name))
                    (error (format "Argument '~a' to pred ~a was not a Forge expression, integer-expression, or Racket integer. Got ~v instead."
                                   'decls.name 'name decls.name)))
@@ -459,7 +481,7 @@
        (with-syntax ([decl-info #`(nodeinfo #,(build-source-location stx) 'checklangNoCheck #f)]
                      [functionname (format-id #'name "~a/func" #'name)]
                      ; With no parameters, produce the AST node immediately.
-                     [(wrap ...) (if no-params? #'(begin) #'(lambda (decls.name ...)))]
+                     [(wrap ...) (if no-params? #'(let ([rest-args '()])) #'(lambda rest-args))]
                      [inner-unsyntax #'unsyntax])
          (quasisyntax/loc stx
            (begin
@@ -476,11 +498,14 @@
                  [name:id
                   (quasisyntax/loc stx2
                     (wrap ...
-                      (functionname decls.name ... #:info (nodeinfo (inner-unsyntax (build-source-location stx2)) 'checklangNoCheck #f))))]))
+                      (apply functionname rest-args #:info (nodeinfo (inner-unsyntax (build-source-location stx2)) 'checklangNoCheck #f))))]))
              
              ; If no parameters, build the body once only, on its first use.
              #,@(if no-params? (list #'(define body-once (delay result))) '())
-             (define (functionname decls.name ... #:info [the-info #f])
+             (define (functionname #:info [the-info #f] . args)
+               (define-values (bound extra) (helper-args "function" 'name '(decls.name ...) args the-info))
+               (apply-helper-value (apply build bound #:info the-info) extra "function" 'name the-info))
+             (define (build decls.name ... #:info [the-info #f])
                (unless (or (integer? decls.name) (node/expr? decls.name) (node/int? decls.name))
                  (error (format "Argument '~a' to fun ~a was not a Forge expression, integer-expression, or Racket integer. Got ~v instead."
                                 'decls.name 'name decls.name)))
@@ -521,9 +546,6 @@
   (syntax-parse stx
     [(const name:id value:expr)
       #'(begin
-          ; TODO: this requires 0-ary helper functions to be defined in order.
-          ; Note that if this issue is fixed, suitable checks for cyclic reference
-          ; must be added (see the `pred` and `fun` macros).
           (define name value)
           (update-state! (state-add-const curr-state 'name name)))]))
 

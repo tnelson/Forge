@@ -21,6 +21,7 @@ pred psecond { some A or no A }
 fun allA[]: set A { A }
 pred triv[] { some A or no A }
 fun withParam[a: A]: set A { a.r }
+pred linked[x: A, y: A] { x->y in r }
 
 ----------------------------------------------------------------------
 -- The value is usable wherever the body would be
@@ -115,6 +116,9 @@ test expect {
   arity_wrong: { some wrongArity } is forge_error "The output of function wrongArity is of incorrect type"
   not_expr:    { some notExpr } is forge_error "The body of function notExpr must be an expression"
   args_given:  { some a: A | some first[a] } is forge_error "Tried to give arguments to a function, but it takes none: first"
+  args_too_few:  { some a: A | linked[a] } is forge_error "Predicate linked takes 2 arguments \(x, y\), but was given 1"
+  args_too_many: { some a: A | linked[a, a, a] } is forge_error "Predicate linked takes 2 arguments \(x, y\), but was given 3"
+  args_fun_too_many: { some a: A | some withParam[a, a] } is forge_error "Function withParam takes 1 argument \(a\), but was given 2"
 
   param_types_ok: { all x: P | { no emptyOf[x]
                                  diffOf[x] = C2
