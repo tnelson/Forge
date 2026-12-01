@@ -951,7 +951,7 @@
                      (forge-lang:parse "/no-name" (forge-lang:make-tokenizer pipe2))]
                     [(equal? (get-option curr-state 'eval-language) 'core)
                      (read-syntax 'Evaluator pipe1)]
-                    [else (raise-user-error
+                    [else (raise-forge-error
                            #:msg "Could not evaluate in current language - must be surface or core."
                            #:context #f)]))
 
@@ -963,8 +963,6 @@
                  `[,atom (atom ',atom)])
                  ,expr)))
 
-            (printf "full-command: ~a~n" full-command)
-            
             (define ns (namespace-anchor->namespace (nsa)))
             (define command (eval full-command ns))
             
