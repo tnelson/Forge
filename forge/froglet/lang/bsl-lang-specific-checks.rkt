@@ -95,11 +95,15 @@
 ; The "in" operator is not allowed in Froglet, except when the LHS is a singleton and the 
 ; RHS is a sig. I.e., it is allowed only when it is used as a type predicate.
 
+; A helper function call evaluates to something the same shape as the function body
+(define (body-of expr)
+  (if (node/expr/fun-spacer? expr) (body-of (node/expr/fun-spacer-expanded expr)) expr))
+
 (define (check-node-formula-op-in formula-node node-type child-types)  
   (when (eq? (nodeinfo-lang (node-info formula-node)) LANG_ID)
     (define lhs-multiplicity (expression-type-multiplicity (first child-types)))
     (unless (and (equal? lhs-multiplicity 'one)
-                 (Sig? (second (node/formula/op-children formula-node))))
+                 (Sig? (body-of (second (node/formula/op-children formula-node)))))
       (define loc (nodeinfo-loc (node-info formula-node)))
       (raise-bsl-relational-error "\"in\"" formula-node loc))))
 
@@ -110,7 +114,7 @@
                        #:context expr-node))
   (when (and (member t '(set))
              (eq? (nodeinfo-lang (node-info formula-parent)) LANG_ID)
-             (or (not allow-sigs) (not (Sig? expr-node))))
+             (or (not allow-sigs) (not (Sig? (body-of expr-node)))))
     (raise-forge-error #:msg (format "Expression was not a singleton value: ~a" (deparse expr-node))
                        #:context expr-node)))
 
@@ -217,8 +221,8 @@
 
 (define (check-args-node-expr-op-join expr-args info)
   (when (eq? (nodeinfo-lang info) LANG_ID)
-    (define lhs (first expr-args))
-    (define rhs (second expr-args))
+    (define lhs (body-of (first expr-args)))
+    (define rhs (body-of (second expr-args)))
     ;; Skip all checks if LHS is an atom - atoms only appear in bounds/inst contexts,
     ;; where these Froglet restrictions don't apply.
     (unless (node/expr/atom? lhs)

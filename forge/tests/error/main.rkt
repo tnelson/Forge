@@ -31,8 +31,7 @@
 
     (list "expect-fun-args.frg" #rx".*expect-fun-args.frg:11.*got unknown expression type")
     
-    ; TODO: needs to confirm that equality is irrespective of source location (it should be)
-    ;(list "expect-fun-no-args.frg" #rx"TODO")
+    (list "expect-fun-no-args.frg" #rx"expect-fun-no-args.frg:10:30.*Tried to give arguments to a function, but it takes none: xplayer")
 
     ;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -217,7 +216,7 @@
     (list "mismatched-arg-type-fun-codomain.frg" #rx"The output of function f is of incorrect type")
     (list "mismatched-arg-type-fun-codomain-non-primsig.frg" #rx"The output of function f is of incorrect type")
     (list "mismatched-arg-type-fun-output-non-primsig.frg" #rx"The output of function f is of incorrect type")
-    (list "mismatched-arg-type-fun-univ-output.frg" #rx"The output of function f is of incorrect type")
+    (list "mismatched-arg-type-fun-univ-output.frg" #rx"Expression was not a singleton value: univ")
     (list "mismatched-arg-type-fun-output-int.frg" #rx"The output of function f is of incorrect type")
     (list "mismatched-arg-type-fun-codomain-int.frg" #rx"The output of function f is of incorrect type")
 

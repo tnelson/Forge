@@ -49,7 +49,6 @@
 
 ; Commands
 (provide sig relation fun const pred inst with)
-(provide (for-syntax nullary-fun?))
 (provide run check test example display execute start-sterling-menu)
 (provide solution-diff evaluate)
 
@@ -444,9 +443,6 @@
          (-> expr (repeat-product expr (@- count 1)))]
         [else expr]))
 
-; A compile-time tag for a function without parameters; the expander treats its uses as AST nodes.
-(begin-for-syntax (struct nullary-fun (proc) #:property prop:procedure 0))
-
 ; Declare a new function
 ; (fun (name var ...) body)
 ; (fun (name (var expr <multiplicity>]) ...) body)
@@ -456,15 +452,14 @@
           result:expr
           ; Note: default for *attribute*
           (~optional (~seq #:codomain codomain:codomain-class)
-                     #:defaults ([codomain.mexpr #'(mexpr (repeat-product univ (node/expr-arity result))
-                                                          (if (> (node/expr-arity result) 1) 'set 'one))])))
+                     #:defaults ([codomain.mexpr #'(mexpr (repeat-product univ (node/expr-arity safe-result))
+                                                          (if (> (node/expr-arity safe-result) 1) 'set 'one))])))
      (define no-params? (null? (syntax->list #'(decls.name ...))))
      (define result-syntax
        (with-syntax ([decl-info #`(nodeinfo #,(build-source-location stx) 'checklangNoCheck #f)]
                      [functionname (format-id #'name "~a/func" #'name)]
                      ; With no parameters, produce the AST node immediately.
                      [(wrap ...) (if no-params? #'(begin) #'(lambda (decls.name ...)))]
-                     [tag (if no-params? #'nullary-fun #'values)]
                      [inner-unsyntax #'unsyntax])
          (quasisyntax/loc stx
            (begin
@@ -472,7 +467,7 @@
              (check-param-shadowing! '(decls.name ...) "function" 'name decl-info)
 
              ; - create a macro that captures the syntax location of the _use_
-             (define-syntax name (tag (lambda (stx2)
+             (define-syntax (name stx2)
                (syntax-parse stx2
                  [(name args (... ...))
                   (quasisyntax/loc stx2
@@ -481,7 +476,7 @@
                  [name:id
                   (quasisyntax/loc stx2
                     (wrap ...
-                      (functionname decls.name ... #:info (nodeinfo (inner-unsyntax (build-source-location stx2)) 'checklangNoCheck #f))))]))))
+                      (functionname decls.name ... #:info (nodeinfo (inner-unsyntax (build-source-location stx2)) 'checklangNoCheck #f))))]))
              
              ; If no parameters, build the body once only, on its first use.
              #,@(if no-params? (list #'(define body-once (delay result))) '())
@@ -503,17 +498,20 @@
                           (node/expr/op-on-ints/sing (node-info result-once) 1 (list result-once))]
                          [else result-once]))
                  ; - "fun spacer" added to record use of function along with original argument declarations etc.           
-                 ; If no parameters, use the bare function body
-                 ; TODO: the declared output type and multiplicity are dropped, so they are never checked.
-                 #,(if no-params?
-                       #'result-once
-                       #'(node/expr/fun-spacer
-                          the-info                      ; from node
-                          (node/expr-arity safe-result) ; from node/expr
-                          'name
-                          (list (apply-record 'decls.name decls.mexpr decls.name) ...)
-                          codomain.mexpr
-                          safe-result))))
+                 (cond
+                   ; an Int-valued function with 0 parameters should stay an Int.
+                   [(and #,no-params? (or (node/int? result-once) (integer? result-once))) result-once]
+                   [(not (node/expr? safe-result))
+                    (raise-forge-error #:msg (format "The body of function ~a must be an expression." 'name)
+                                       #:context safe-result)]
+                   [else
+                    (node/expr/fun-spacer
+                     the-info                      ; from node
+                     (node/expr-arity safe-result) ; from node/expr
+                     'name
+                     (list (apply-record 'decls.name decls.mexpr decls.name) ...)
+                     codomain.mexpr
+                     safe-result)])))
              (update-state! (state-add-fun curr-state 'name functionname))))))
      result-syntax]))
 

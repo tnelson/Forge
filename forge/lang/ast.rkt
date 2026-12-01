@@ -236,6 +236,12 @@
 ;(foldl @join rel vars))   ; rel[a][b]...  (taken from breaks.rkt)
 ; or (foldl join r sigs) (taken from below)
 (define (build-box-join sofar todo)
+  ; Error where f[x] where f has no parameters and x.f is not a relation.
+  (when (and (node/expr/fun-spacer? sofar) (empty? (node/expr/fun-spacer-args sofar)) (pair? todo)
+             (equal? 1 (node/expr-arity sofar))
+             (or (not (node/expr? (first todo))) (equal? 1 (node/expr-arity (first todo)))))
+    (raise-forge-error #:msg (format "Tried to give arguments to a function, but it takes none: ~a." (node/expr/fun-spacer-name sofar))
+                       #:context sofar))
   (cond [(empty? todo) sofar]
         [else
          (define loc1 (nodeinfo-loc (node-info sofar)))

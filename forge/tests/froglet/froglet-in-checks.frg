@@ -39,6 +39,10 @@ fun getBuddyOrBFF[c: Chordate]: lone Chordate {
   (c in Dog => c.buddy else c in Cat => c.bff else none)
 }
 
+fun allDogs: set Dog { Dog }
+fun kindOf[d: Dog]: set Chordate { Chordate }
+fun sameDog[d: Dog]: one Dog { d }
+
 test expect {
     disallowRHS_unary_join: {some e: Eukaryote | e in cakesEaten.Int}
       is forge_error "is not a field"
@@ -48,6 +52,10 @@ test expect {
     allow_basic: {some e: Eukaryote | e in Animal} is sat
     allow_pred1: {some e: Eukaryote | hasFriend[e]} is sat
     allow_pred2: {some e: Eukaryote | eatenCakes[e]} is sat
+    allow_helper_rhs: {some a: Animal | a in allDogs} is sat
+    allow_helper_rhs_param: {some a: Animal | a in kindOf[Boatswain]} is sat
+    error_helper_set_join: {some kindOf[Boatswain].bestFriend} is forge_error "not a singleton"
+    error_helper_sig_join: {some Boatswain.(sameDog[Boatswain])} is forge_error "is not a field"
     error_pred: {some c: Ctenophore | eatenCakesImpossible[c]} 
       is forge_error "Sig Ctenophore does not have such a field"
     

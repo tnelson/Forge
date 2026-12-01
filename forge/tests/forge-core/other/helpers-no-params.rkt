@@ -26,6 +26,12 @@
 (fun (allA) A)
 (check-true (node/expr? allA))
 
+; An Int-valued function with no parameters is an integer.
+(fun (count) (card A))
+(fun (three) 3)
+(check-true (node/int? count))
+(check-equal? three 3)
+
 (test const_value #:preds [(= (join A kr) (join A r))] #:expect checked)
 (test preds_agree #:preds [(iff p q) (iff p pw)] #:expect checked)
 (test fun_value   #:preds [(= allA A)] #:expect checked)

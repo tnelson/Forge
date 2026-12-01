@@ -155,6 +155,8 @@
                           [(equal? type 'iden) (build-iden bind)]
                           [else (printf "Not a valid constant: ~a~n" type)])]
                    [(ast:node/expr/atom _ _ name) `((,name))]
+                   ; A helper `fun` application evaluates to its body
+                   [(ast:node/expr/fun-spacer _ _ _ _ _ expanded) (eval-exp expanded bind bitwidth safe)]
                    [id
                     (cond
                       [(relation? id)

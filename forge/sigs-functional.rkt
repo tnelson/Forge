@@ -259,6 +259,14 @@
     [else (hash-set (Bound-orig-nodes bound) the-relation (list bind))]))
 
 
+; a helper `fun` application means its body within a bound.
+(define (unspace e)
+  (match e
+    [(node/expr/fun-spacer _ _ _ _ _ expanded) (unspace expanded)]
+    [(node/expr/op-on-exprs/join info arity args) (node/expr/op-on-exprs/join info arity (map unspace args))]
+    [(node/int/op-on-exprs/card info args) (node/int/op-on-exprs/card info (map unspace args))]
+    [_ e]))
+
 ; Functionally update "scope" and "bound" based on this "bind" declaration
 (define/contract (do-bind bind scope bound)
   (-> (or/c node/formula? node/breaking/op? Inst?)
@@ -277,7 +285,7 @@
   ; Narrow the numeric scope of a given sig, based on a cardinality expression. 
   (define (bind-card cmp inclusive?)
     (match (node/formula/op-on-ints-children cmp)
-      [(list (node/int/op-on-exprs/card _ (list rel)) n-expr)
+      [(list (app unspace (node/int/op-on-exprs/card _ (list rel))) n-expr)
        (define n (safe-fast-eval-int-expr n-expr (Bound-tbindings bound) SUFFICIENT-INT-BOUND))
        (define-values (min-scope max-scope)
          (if (node/formula/op-on-ints/int<? cmp)
@@ -334,7 +342,7 @@
   (match bind
     
     ; no rel, one rel, two rel, lone rel
-    [(node/formula/multiplicity info mult rel)
+    [(node/formula/multiplicity info mult (app unspace rel))
      ; is it safe to use the info from above here?
      (let ([rel-card (node/int/op-on-exprs/card info (list rel))])
        (do-bind
@@ -350,7 +358,7 @@
         bound))]
     
     ; (= (card rel) n)
-    [(node/formula/op-on-ints/int= eq-info (list left right))
+    [(node/formula/op-on-ints/int= eq-info (list (app unspace left) right))
      (match left
        [(node/int/op-on-exprs/card c-info (list left-rel))
         (let* ([exact (safe-fast-eval-int-expr right (Bound-tbindings bound) SUFFICIENT-INT-BOUND)]
@@ -380,7 +388,7 @@
      (bind-card bind #f)]
 
     ; Strategies
-    [(node/breaking/op/is info (list left right))
+    [(node/breaking/op/is info (list (app unspace left) right))
      (define breaker
        (match right
          [(node/breaking/break _ breaker) breaker]
@@ -395,7 +403,7 @@
 
     ; rel = expr [absolute bound]
     ; (atom . rel) = expr  [partial bound, indexed by atom]
-    [(node/formula/op-on-exprs/= info (list left right))
+    [(node/formula/op-on-exprs/= info (list (app unspace left) right))
      (inst-check bind node/formula/op-on-exprs/=) 
      (cond [(node/expr/relation? left)
             (let ([tups (safe-fast-eval-exp right (Bound-tbindings bound) SUFFICIENT-INT-BOUND)])
@@ -419,7 +427,7 @@
     ; expr in rel
     ; (atom . rel) in/ni expr  [partial bound, indexed by atom]
     ; note: "ni" is handled by desugaring to "in" with reversed arguments.
-    [(node/formula/op-on-exprs/in info (list left right))
+    [(node/formula/op-on-exprs/in info (list (app unspace left) (app unspace right)))
      (inst-check bind node/formula/op-on-exprs/in)
      (cond
        ; rel in expr
@@ -467,7 +475,7 @@
   ; Apply `#Int = k` before any other binding expression.
   (define (bitwidth-bind? bind)
     (match bind
-      [(node/formula/op-on-ints/int= _ (list (node/int/op-on-exprs/card _ (list rel)) _))
+      [(node/formula/op-on-ints/int= _ (list (app unspace (node/int/op-on-exprs/card _ (list (? node/expr/relation? rel)))) _))
        (equal? (relation-name rel) "Int")]
       [_ #f]))
 
@@ -651,11 +659,11 @@
        (for/fold ([scope (Scope default-range #f (hash))])
                  ([triple scope-input])
          (match triple
-           [(list sig upper)
+           [(list (app unspace sig) upper)
             (if (equal? sig Int)
                 (update-bitwidth scope upper)
                 (update-user-scope scope sig (Range 0 upper) command))]
-           [(list sig lower upper)
+           [(list (app unspace sig) lower upper)
             (define new-scope
               (if (equal? sig Int)
                   (update-bitwidth scope upper)

@@ -488,11 +488,12 @@
       
       (define output-type (expression-type-type (checkExpression run-or-state expanded quantvars checker-hash)))
       (define codomain-type (expression-type-type (checkExpression run-or-state (mexpr-expr codomain) quantvars checker-hash)))
-      (if (not (member (car output-type) codomain-type))
+      ; Since types are upper bounds, reject a body disjoint from the declared type.
+      (when (and (pair? output-type)
+                 (not (ormap (lambda (product) (member product codomain-type)) output-type)))
           (raise-forge-error
           #:msg (format "The output of function ~a is of incorrect type. Got ~a, expected in ~a" name output-type codomain-type)
-          #:context expanded)
-          (void))
+          #:context expanded))
        (checkExpression-mult run-or-state expanded quantvars checker-hash)]
     
     [(node/expr/ite info arity a b c)

@@ -19,7 +19,7 @@ sig Course {
   waitlist: set Student
 }
 
-fun teaches : Instructor -> Course { ~taughtby }
+fun teaches : Person -> Course { ~taughtby }
 
 ---------------- Fact ----------------
 pred field_facts {

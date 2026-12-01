@@ -1003,6 +1003,8 @@
                        (~optional output-mult:HelperMultClass #:defaults ([output-mult #'#f]))
                        output-expr:ExprClass
                        body:ExprClass)
+   ; Allow `->` in a result type, regardless of source language, as we do for field decls. 
+   #:with result-type #'(syntax-parameterize ([current-forge-context 'type]) output-expr)
    (with-syntax ([decl (datum->syntax #'name (cons (syntax->datum #'name.name)
                                                    (syntax->list #'(~? decls.pairs ())))
                                       #'name)]
@@ -1010,8 +1012,8 @@
                  ;   (e.g.) the "Expr" `one univ` into true expr and multiplicity in the expander;
                  ;   It's not the job of the `fun` macro to handle this. (Same for `pred`, etc.)
                  [output (if (syntax->datum #'output-mult)
-                             #'(output-expr (~? output-mult.symbol))
-                             #'(output-expr))]
+                             #'(result-type (~? output-mult.symbol))
+                             #'(result-type))]
                  [body #'body])
      (syntax/loc stx (begin
        (~? (raise (format "Prefixes not allowed: ~a" 'prefix)))
@@ -1484,7 +1486,7 @@
   [((~datum NT-Expr) expr1:ExprClass op:ArrowOpClass expr2:ExprClass)
    (with-syntax ([expr1 (my-expand #'expr1)]
                  [expr2 (my-expand #'expr2)]
-                 [check-lang (if (forge-context=? '(inst example))
+                 [check-lang (if (forge-context=? '(inst example type))
                                #''forge
                                #'(get-check-lang))])
      (syntax/loc stx (-> (#:lang check-lang) expr1 expr2)))]
@@ -1544,8 +1546,7 @@
 
   [((~datum NT-Expr) name:QualNameClass)
    (define local-value (syntax-local-value #'name.name (lambda () #f)))
-   ; A helper without parameters is still an AST node 
-   (if (and local-value (not (nullary-fun? local-value)))
+   (if local-value
        ; if we have a local-value, it's likely a Forge macro or Forge-defined helper procedure
        ; (Node ops in the AST are defined as _macros_ to allow the capture of stx location. Thus, 
        ;  e.g., `add` is a macro.)
