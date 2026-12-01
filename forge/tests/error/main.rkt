@@ -171,6 +171,7 @@
     (list "formula_comprehension_multiplicity.frg" #rx"expected to be given")
     (list "hello.frg" #rx"parsing error")
     (list "bsl_multiple_failures.frg" #rx".*?Failed test t1.*?Failed test t2")
+    (list "restriction-arity4-warning.frg" #rx"<: on a relation of arity 4 may be slow.*:> on a relation of arity 4 may be slow")
     
     (list "ill_typed_inst_columns_reversed.frg" #rx"age")
     (list "inst-undefined-bound-child-one.frg" #rx"for an ancestor of")

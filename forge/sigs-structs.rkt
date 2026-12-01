@@ -14,7 +14,7 @@
 (require/typed forge/lang/ast
   [pretty-type-of (-> Any String)]
   [deparse (-> Any String)])
-(require (prefix-in @ (only-in racket hash not +))
+(require (prefix-in @ (only-in racket hash not + - max >=))
          (only-in racket thunk curry)
          (prefix-in @ racket/set))
 (require racket/match
@@ -893,7 +893,9 @@ Returns whether the given run resulted in sat or unsat, respectively.
 (: <:helper (-> node/expr node/expr nodeinfo node/expr))
 (define (<:helper a b info)
   (domain-check<: a b (nodeinfo-loc info))
-  (&/func b (->/func a univ #:info info) #:info info))
+  (warn-wide-restriction "<:" b info)
+  (define padding (univ-padding a b))
+  (&/func b (if (empty? padding) a (app-e ->/func info (cons a padding))) #:info info))
 
 (define-syntax (:> stx)
   (syntax-case stx ()
@@ -908,12 +910,34 @@ Returns whether the given run resulted in sat or unsat, respectively.
 (: :>helper (-> node/expr node/expr nodeinfo node/expr))
 (define (:>helper a b info)
   (domain-check:> a b (nodeinfo-loc info))
-  (&/func a (->/func univ b #:info info) #:info info))
+  (warn-wide-restriction ":>" a info)
+  (define padding (univ-padding b a))
+  (&/func a (if (empty? padding) b (app-e ->/func info (append padding (list b)))) #:info info))
+
+(: arity-of (-> node/expr Integer))
+(define (arity-of e)
+  (assert (node/expr-arity e) exact-integer?))
+
+; one `univ` component for each column of `rel` that isn't covered by the restricting set
+(: univ-padding (-> node/expr node/expr (Listof node/expr)))
+(define (univ-padding restricting-set rel)
+  (make-list (@max 0 (@- (arity-of rel) (arity-of restricting-set))) univ))
+
+; Warning: if a user applies <: or :> to arity 4 or higher, the Alloy "univ" construction
+; gets slow, and if people need this we might want to consider a join-based construction.
+(: warn-wide-restriction (-> String node/expr nodeinfo Void))
+(define (warn-wide-restriction op rel info)
+  (when (@>= (arity-of rel) 4)
+    (raise-forge-warning
+     #:msg (format "~a on a relation of arity ~a may be slow. This may be fine, but if you see bad performance, please reach out to the Forge team."
+                   op (arity-of rel))
+     #:context info)))
 
 (: domain-check<: (-> node/expr node/expr Any Void))
 (define (domain-check<: a b loc)
-  (unless (equal? (node/expr-arity b)
-                  (@+ 1 (node/expr-arity a)))
+  (unless (or (equal? (node/expr-arity a) 1)
+              (equal? (node/expr-arity b)
+                      (@+ 1 (node/expr-arity a))))
     (raise-forge-error
      #:msg (format "<: argument has incorrect arity (~a vs. ~a) in ~a <: ~a"
                    (node/expr-arity a) (node/expr-arity b) (deparse a) (deparse b))
@@ -921,8 +945,9 @@ Returns whether the given run resulted in sat or unsat, respectively.
 
 (: domain-check:> (-> node/expr node/expr Any Void))
 (define (domain-check:> a b loc)
-  (unless (equal? (node/expr-arity a)
-                  (@+ 1 (node/expr-arity b)))
+  (unless (or (equal? (node/expr-arity b) 1)
+              (equal? (node/expr-arity a)
+                      (@+ 1 (node/expr-arity b))))
     (raise-forge-error
      #:msg (format ":> argument has incorrect arity (~a vs. ~a) in ~a :> ~a"
                    (node/expr-arity a) (node/expr-arity b) (deparse a) (deparse b))
