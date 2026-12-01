@@ -166,26 +166,29 @@
   (values all-rels core-map))
 
 (define (format-statistics stats [from-solved-cache? #f])
-  (let* ([vars (assoc 'size-variables stats)]
-         [prim (assoc 'size-primary stats)]
-         [clauses (assoc 'size-clauses stats)]
-         [tt (assoc 'time-translation stats)]
-         [ts (assoc 'time-solving stats)]
-         [tcx (assoc 'time-core stats)]
-         [tcstr (if tcx (format " Core min (ms): ~a" tcx) "")]
+  (define (stat key) (let ([entry (assoc key stats)]) (and entry (cadr entry))))
+  (let* ([vars (stat 'size-variables)]
+         [prim (stat 'size-primary)]
+         [clauses (stat 'size-clauses)]
+         [tt (stat 'time-translation)]
+         [ts (stat 'time-solving)]
+         [tb (stat 'time-building)]
+         [tbstr (if tb (format "Parse (ms): ~a; " tb) "")]
+         [tcx (stat 'time-core)]
+         [tcstr (if tcx (format "; Core min (ms): ~a" tcx) "")]
          ; FOL2Bool Cache statistics may not be reported
-         [hits (assoc 'fol2bool-cache-hits stats)]
+         [hits (stat 'fol2bool-cache-hits)]
          [cachestr (if hits
-                       (format "~nFOL2Bool cache: ~a; ~a; ~a; ~a" hits
-                               (assoc 'fol2bool-cache-peak-entries stats)
-                               (assoc 'fol2bool-cache-largest-record stats)
-                               (assoc 'fol2bool-cache-resets stats))
+                       (format "~nFOL2Bool cache: hits ~a; peak entries ~a; largest record ~a; resets ~a" hits
+                               (stat 'fol2bool-cache-peak-entries)
+                               (stat 'fol2bool-cache-largest-record)
+                               (stat 'fol2bool-cache-resets))
                        "")])
     (if from-solved-cache?
-        (format "#vars: ~a; #primary: ~a; #clauses: ~a~nVerdict from solve cache (when stored: transl (ms): ~a; solving (ms): ~a)"
-                vars prim clauses (and tt (cadr tt)) (and ts (cadr ts)))
-    (format "#vars: ~a; #primary: ~a; #clauses: ~a~nTransl (ms): ~a; Solving (ms): ~a~a~a"
-            vars prim clauses tt ts tcstr cachestr))))
+        (format "#vars: ~a; #primary: ~a; #clauses: ~a~nVerdict from solve cache (when stored: ~atransl (ms): ~a; solving (ms): ~a)"
+                vars prim clauses (if tb (format "parse (ms): ~a; " tb) "") tt ts)
+    (format "#vars: ~a; #primary: ~a; #clauses: ~a~n~aTransl (ms): ~a; Solving (ms): ~a~a~a"
+            vars prim clauses tbstr tt ts tcstr cachestr))))
   
 ; Print solve
 (define (get-next-kodkod-model is-running? run-name all-rels all-atoms core-map stdin stdout stderr [mode ""])
