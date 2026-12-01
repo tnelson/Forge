@@ -207,7 +207,9 @@
                          ;; Declare submodule "main"
                          (module+ main
                            ; Invoke the execs submodule
-                           (require (submod ".." execs)))                                    
+                           (require (submod ".." execs))
+                           ; If a test failure report is delayed, the run must still exit non-zero.
+                           (raise-if-tests-failed))
                          ))
          
          (define module-datum `(module forge-mod forge/lang/expander

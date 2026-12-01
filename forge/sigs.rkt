@@ -1121,7 +1121,8 @@
            (close-run (test-failure-run-or-state (first delayed-test-failures))))
          ; then add this failure to the queue
          (set! delayed-test-failures (cons (test-failure name msg context instance run-or-state sterling)
-                                           delayed-test-failures))]
+                                           delayed-test-failures))
+         (install-failure-hook!)]
         
         [else
          ; Raise a Forge error and stop execution; show Sterling if enabled.
@@ -1142,11 +1143,17 @@
 
 ; To be run at the very end of the Forge execution; reports test failures and opens
 ; only one failure (as only one solver will be kept open, at the moment)
-(define (output-all-test-failures)
+; #:ending-early? reports when a major error or break is ending the entire run.
+(define (output-all-test-failures #:ending-early? [ending-early? #f])
   ; In order, for each failure:  
   (define failures (remove-duplicates (reverse delayed-test-failures)))
+  ; Return to empty-failure-list state.
+  (reset-test-failures!)
+  (set! reported-failure-count (@+ reported-failure-count (length failures)))
   (unless (or (< (get-verbosity) 1) (empty? failures))
-    (printf "~nSome tests failed. Reporting failures in order:~n~n" ))
+    (printf (if ending-early?
+                "~nForge stopped before finishing. Tests that failed before that, in order:~n~n"
+                "~nSome tests failed. Reporting failures in order:~n~n")))
 
   (define last-failure (if (empty? failures) #f (last failures)))
   
@@ -1157,23 +1164,51 @@
               (test-failure-run-or-state failure) (test-failure-sterling failure)))
         
     ; Print the error (don't raise an actual exception)
-    (define sterling-or-instance (if (or (not sterling) (equal? (get-option run 'run_sterling) 'off))
-                                     (format "Sterling disabled for this test. Reporting raw instance data:~n~a" instance)
-                                     (format "Running Sterling to show instance generated, if any.~n~a"
-                                             (if (equal? failure last-failure)
-                                                 "Solver is active; evaluator and next are available."
-                                                 "For all but the final test failure, the solver was closed to save memory; evaluator and next are unavailable."))))
+    (define sterling-or-instance
+      (cond [(or (not sterling) (equal? (get-option run 'run_sterling) 'off))
+             (format "Sterling disabled for this test. Reporting raw instance data:~n~a" instance)]
+            [ending-early? "Forge stopped early, so Sterling will not open."]
+            [else
+             (format "Running Sterling to show instance generated, if any.~n~a"
+                     (if (equal? failure last-failure)
+                         "Solver is active; evaluator and next are available."
+                         "For all but the final test failure, the solver was closed to save memory; evaluator and next are unavailable."))]))
     (raise-forge-error #:msg (format "~a ~a~n~n" msg sterling-or-instance)
                        #:context context
                        #:raise? #f)
     ; Display in Sterling (if run_sterling is enabled)
-    (when (and sterling (equal? failure last-failure))
-      (true-display run)))
-  
-  ; Return to empty-failure-list state.
-  (reset-test-failures!))
+    (when (and sterling (not ending-early?) (equal? failure last-failure))
+      (true-display run))))
+
+; Number of failures reported so far (output-all-test-failures)
+(define reported-failure-count 0)
+
+; If multiple errors are being saved, rather than ending on the first error, 
+; end with a raised exception so exit status is non-zero.
+(define (raise-if-tests-failed)
+  (define n reported-failure-count)
+  (set! reported-failure-count 0)
+  (unless (zero? n)
+    (raise-forge-error #:msg (format "~a test~a failed (details above)." n (if (equal? n 1) "" "s"))
+                       #:context "test summary")))
+
+(define failure-hook-installed? #f)
+; Report failied tests before something like a break ends the run.
+(define (install-failure-hook!)
+  (unless failure-hook-installed?
+    (set! failure-hook-installed? #t)
+    (define old-handler (uncaught-exception-handler))
+    (define main-thread (current-thread))
+    (uncaught-exception-handler
+     (lambda (e)
+       ; An error in another thread does not end the run.
+       (when (eq? (current-thread) main-thread)
+         (with-handlers ([(lambda (x) #t) void])
+           (output-all-test-failures #:ending-early? #t)))
+       (old-handler e)))))
 
 (provide output-all-test-failures
+         raise-if-tests-failed
          report-test-failure
          reset-test-failures!)
 
