@@ -245,7 +245,7 @@ NT-Expr12  : @NT-Expr13
 NT-Expr13  : @NT-Expr14 
            | NT-Expr13 (SUBT-TOK | SUPT-TOK) NT-Expr14
 NT-Expr14  : @NT-Expr15 
-           | NT-Expr14 LEFT-SQUARE-TOK ExprList RIGHT-SQUARE-TOK
+           | NT-Expr14 LEFT-SQUARE-TOK ExprList? RIGHT-SQUARE-TOK
            | NT-Expr14 DOT-TOK NT-Expr15
 NT-Expr15  : @NT-Expr16
 NT-Expr16  : @NT-Expr17 

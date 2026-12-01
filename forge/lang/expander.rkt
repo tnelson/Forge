@@ -982,21 +982,11 @@
   [((~datum NT-PredDecl) (~optional pt:PredTypeClass)
                         (~optional (~seq prefix:QualNameClass "."))
                         name:NameClass
-                        block:BlockClass)
-   (with-syntax ([block #'block])
-     (quasisyntax/loc stx (begin
-       (~? (raise (format "Prefixes not allowed: ~a" 'prefix)))
-       ; preserve stx location in Racket *sub*expression
-       #,(syntax/loc stx (pred (~? pt.kw) (#:lang (get-check-lang)) name.name block)))))]
-
-  [((~datum NT-PredDecl) (~optional pt:PredTypeClass)
-                        (~optional (~seq prefix:QualNameClass "."))
-                        name:NameClass
-                        decls:ParaDeclsClass
+                        (~optional decls:ParaDeclsClass)
                         block:BlockClass)
    (with-syntax ([decl (datum->syntax #'name
                                       (cons (syntax->datum #'name.name)
-                                            (syntax->list #'decls.pairs))
+                                            (syntax->list #'(~? decls.pairs ())))
                                       #'name)]
                  [block #'block])
      (quasisyntax/loc stx (begin
@@ -1007,28 +997,14 @@
 ; FunDecl : /FUN-TOK (QualName DOT-TOK)? Name ParaDecls? /COLON-TOK Expr Block
 (define-syntax (NT-FunDecl stx)
   (syntax-parse stx
-  ; 0-ary function
-  ; TODO: the declared output type and multiplicity are dropped, so they are never checked.
   [((~datum NT-FunDecl) (~optional (~seq prefix:QualNameClass "."))
                        name:NameClass
-                       (~optional output-mult:HelperMultClass)
-                       output-expr:ExprClass
-                       body:ExprClass)
-   
-   (with-syntax ([body #'body])
-     (syntax/loc stx (begin
-       (~? (raise (format "Prefixes not allowed: ~a" 'prefix)))
-       (const name.name body))))]
-
-  ; >0-ary function
-  [((~datum NT-FunDecl) (~optional (~seq prefix:QualNameClass "."))
-                       name:NameClass
-                       decls:ParaDeclsClass
+                       (~optional decls:ParaDeclsClass)
                        (~optional output-mult:HelperMultClass #:defaults ([output-mult #'#f]))
                        output-expr:ExprClass
                        body:ExprClass)
    (with-syntax ([decl (datum->syntax #'name (cons (syntax->datum #'name.name)
-                                                   (syntax->list #'decls.pairs))
+                                                   (syntax->list #'(~? decls.pairs ())))
                                       #'name)]
                  ; Parser "Expr" includes both expressions and formulas. Thus, disambiguate
                  ;   (e.g.) the "Expr" `one univ` into true expr and multiplicity in the expander;
@@ -1526,6 +1502,9 @@
   [((~datum NT-Expr) "[" exprs:ExprListClass "]")
    (syntax/loc stx (raise (format "Unimplemented ~a" exprs)))]
 
+  ; Allow e[] as syntan for e, similar to Alloy
+  [((~datum NT-Expr) expr1:ExprClass "[" "]") #'expr1]
+
   [((~datum NT-Expr) expr1:ExprClass "." expr2:ExprClass)
    (with-syntax ([expr1 (my-expand #'expr1)]
                  [expr2 (my-expand #'expr2)])
@@ -1565,7 +1544,8 @@
 
   [((~datum NT-Expr) name:QualNameClass)
    (define local-value (syntax-local-value #'name.name (lambda () #f)))
-   (if local-value
+   ; A helper without parameters is still an AST node 
+   (if (and local-value (not (nullary-fun? local-value)))
        ; if we have a local-value, it's likely a Forge macro or Forge-defined helper procedure
        ; (Node ops in the AST are defined as _macros_ to allow the capture of stx location. Thus, 
        ;  e.g., `add` is a macro.)

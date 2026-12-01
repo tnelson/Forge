@@ -109,7 +109,7 @@
     (list "froglet-is-linear1.frg" #rx"Attempted to set or modify bound")
 
     (list "froglet-reachable-2.frg" #rx"is not a singleton")
-    (list "froglet-reachable-3.frg" #rx"parsing error")
+    (list "froglet-reachable-3.frg" #rx"ill-formed predicate or helper function call")
     (list "froglet-reachable-4.frg" #rx"expected: at least 2")
 
 

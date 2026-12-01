@@ -1,6 +1,7 @@
 #lang racket/base
 
 (require (only-in racket/function thunk)
+         (only-in racket/promise delay force)
          (only-in racket/list first second rest empty empty? flatten remove-duplicates last)
          (only-in racket/pretty pretty-print)
          (prefix-in @ (only-in racket/base display max min - +)) 
@@ -48,6 +49,7 @@
 
 ; Commands
 (provide sig relation fun const pred inst with)
+(provide (for-syntax nullary-fun?))
 (provide run check test example display execute start-sterling-menu)
 (provide solution-diff evaluate)
 
@@ -382,50 +384,17 @@
        #:context context-info))))
 
 ; Declare a new predicate
-; Two cases: one with args, and one with no args
 (define-syntax (pred stx)
   (syntax-parse stx
-    ;;;;;;;;;;;;;;;;;
-    ; 0-args case: predicate is already the AST node value, without calling it
     [(pred pt:pred-type
            (~optional (#:lang check-lang) #:defaults ([check-lang #''checklangNoCheck]))
-           name:id conds:expr ...+)
-     (with-syntax ([decl-info #`(nodeinfo #,(build-source-location stx) check-lang #f)]
-                   [inner-unsyntax #'unsyntax]
-                   [functionname (format-id #'name "~a/func" #'name)])
-       (quasisyntax/loc stx
-         (begin
-           ; Break the chain of macro expansions with a runtime procedure.
-           (define (functionname #:info [the-info #f])
-             ; Check: cyclic references?
-             (when (member 'name (helpers-enclosing))
-               (raise-forge-error #:msg (format "recursive predicate detected: ~a eventually called itself. The chain of calls involved: ~a.~n"
-                                                'name (helpers-enclosing))
-                                  #:context the-info))
-             (parameterize ([helpers-enclosing (cons 'name (helpers-enclosing))])
-               (pt.seal (node/fmla/pred-spacer the-info 'name '() (&&/info the-info conds ...)))))
-
-           ; - Use a macro in order to capture the location of the _use_.
-           ; For 0-arg predicates, produce the AST node immediately.
-           (define-syntax (name stx2)
-             (syntax-parse stx2
-               [name
-                (quasisyntax/loc stx2
-                  (let ([ast-node (functionname #:info (nodeinfo (inner-unsyntax (build-source-location stx2)) check-lang #f))])
-                    (update-state! (state-add-pred curr-state 'name ast-node))
-                    ast-node))]))
-           
-           (update-state! (state-add-pred curr-state 'name functionname)))))]
-
-    ;;;;;;;;;;;;;;;;;
-    ; >= 1-args case: predicate must be called to evaluate it
-    [(pred pt:pred-type
-           (~optional (#:lang check-lang) #:defaults ([check-lang #''checklangNoCheck]))
-           (name:id decls:param-decl-class  ...+) conds:expr ...+)
+           (name:id decls:param-decl-class ...) conds:expr ...+)
      (with-syntax ([decl-info #`(nodeinfo #,(build-source-location stx) check-lang #f)]
                    [inner-unsyntax #'unsyntax])
        (define result-stx
-         (with-syntax ([functionname (format-id #'name "~a/func" #'name)])
+         (with-syntax ([functionname (format-id #'name "~a/func" #'name)]
+                       ; For 0-arg predicates, produce the AST node immediately.
+                       [(wrap ...) (if (null? (syntax->list #'(decls.name ...))) #'(begin) #'(lambda (decls.name ...)))])
            (quasisyntax/loc stx
              (begin
                ; Check for parameter name shadowing
@@ -442,11 +411,12 @@
                    ; If it's just the macro name, expand to a lambda that can take the same arguments when available
                    [name:id
                     (quasisyntax/loc stx2
-                      (lambda (decls.name ...)
+                      (wrap ...
                         (functionname decls.name ...
                                       #:info (nodeinfo
                                               (inner-unsyntax (build-source-location stx2)) check-lang #f))))]))
                
+               ; Break the chain of macro expansions with a runtime procedure.
                ; - "pred spacer" added to record use of predicate along with original argument declarations etc.
                (define (functionname decls.name ... #:info [the-info #f])
                  (unless (or (integer? decls.name) (node/expr? decls.name) (node/int? decls.name))
@@ -463,7 +433,10 @@
                                                    (&&/info the-info conds ...)))))
                
                (update-state! (state-add-pred curr-state 'name functionname)))))) 
-       result-stx)]))
+       result-stx)]
+    ; Rewrite (pred name cond ...) as (pred (name) cond ...) for previous clause
+    [(pred (~and pre (~not _:id)) ... name:id conds:expr ...+)
+     (syntax/loc stx (pred pre ... (name) conds ...))]))
 
 (define/contract (repeat-product expr count)
   [@-> node/expr? number? node/expr?]
@@ -471,20 +444,27 @@
          (-> expr (repeat-product expr (@- count 1)))]
         [else expr]))
 
+; A compile-time tag for a function without parameters; the expander treats its uses as AST nodes.
+(begin-for-syntax (struct nullary-fun (proc) #:property prop:procedure 0))
+
 ; Declare a new function
 ; (fun (name var ...) body)
 ; (fun (name (var expr <multiplicity>]) ...) body)
 (define-syntax (fun stx)
   (syntax-parse stx
-    [(fun (name:id decls:param-decl-class ...+)
+    [(fun (name:id decls:param-decl-class ...)
           result:expr
           ; Note: default for *attribute*
           (~optional (~seq #:codomain codomain:codomain-class)
                      #:defaults ([codomain.mexpr #'(mexpr (repeat-product univ (node/expr-arity result))
                                                           (if (> (node/expr-arity result) 1) 'set 'one))])))
+     (define no-params? (null? (syntax->list #'(decls.name ...))))
      (define result-syntax
        (with-syntax ([decl-info #`(nodeinfo #,(build-source-location stx) 'checklangNoCheck #f)]
                      [functionname (format-id #'name "~a/func" #'name)]
+                     ; With no parameters, produce the AST node immediately.
+                     [(wrap ...) (if no-params? #'(begin) #'(lambda (decls.name ...)))]
+                     [tag (if no-params? #'nullary-fun #'values)]
                      [inner-unsyntax #'unsyntax])
          (quasisyntax/loc stx
            (begin
@@ -492,7 +472,7 @@
              (check-param-shadowing! '(decls.name ...) "function" 'name decl-info)
 
              ; - create a macro that captures the syntax location of the _use_
-             (define-syntax (name stx2)
+             (define-syntax name (tag (lambda (stx2)
                (syntax-parse stx2
                  [(name args (... ...))
                   (quasisyntax/loc stx2
@@ -500,9 +480,11 @@
                                                        (inner-unsyntax (build-source-location stx2)) 'checklangNoCheck #f)))]
                  [name:id
                   (quasisyntax/loc stx2
-                    (lambda (decls.name ...)
-                      (functionname decls.name ... #:info (nodeinfo (inner-unsyntax (build-source-location stx2)) 'checklangNoCheck #f))))]))
+                    (wrap ...
+                      (functionname decls.name ... #:info (nodeinfo (inner-unsyntax (build-source-location stx2)) 'checklangNoCheck #f))))]))))
              
+             ; If no parameters, build the body once only, on its first use.
+             #,@(if no-params? (list #'(define body-once (delay result))) '())
              (define (functionname decls.name ... #:info [the-info #f])
                (unless (or (integer? decls.name) (node/expr? decls.name) (node/int? decls.name))
                  (error (format "Argument '~a' to fun ~a was not a Forge expression, integer-expression, or Racket integer. Got ~v instead."
@@ -514,20 +496,24 @@
                                     #:context the-info))
                (parameterize ([helpers-enclosing (cons 'name (helpers-enclosing))])
                  ; avoid expanding result more than once
-                 (define result-once result)
+                 (define result-once #,(if no-params? #'(force body-once) #'result))
                  ; maintain the invariant that helper functions are always rel-expression valued
                  (define safe-result
                    (cond [(node/int? result-once)
                           (node/expr/op-on-ints/sing (node-info result-once) 1 (list result-once))]
                          [else result-once]))
                  ; - "fun spacer" added to record use of function along with original argument declarations etc.           
-                 (node/expr/fun-spacer
-                  the-info                      ; from node
-                  (node/expr-arity safe-result) ; from node/expr
-                  'name
-                  (list (apply-record 'decls.name decls.mexpr decls.name) ...)
-                  codomain.mexpr
-                  safe-result)))
+                 ; If no parameters, use the bare function body
+                 ; TODO: the declared output type and multiplicity are dropped, so they are never checked.
+                 #,(if no-params?
+                       #'result-once
+                       #'(node/expr/fun-spacer
+                          the-info                      ; from node
+                          (node/expr-arity safe-result) ; from node/expr
+                          'name
+                          (list (apply-record 'decls.name decls.mexpr decls.name) ...)
+                          codomain.mexpr
+                          safe-result))))
              (update-state! (state-add-fun curr-state 'name functionname))))))
      result-syntax]))
 
