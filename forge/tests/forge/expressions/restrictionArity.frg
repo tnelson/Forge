@@ -4,7 +4,7 @@ option run_sterling off
 option verbose 0
 
 -- <: and :> on relations that are not binary (perhaps add to binary cases in expressionOperators.frg)
-sig A { g: set A, f: set A -> A }
+sig A { g: set A, f: set A -> A, w: set Int }
 sig B extends A {}
 
 test expect {
@@ -17,4 +17,8 @@ test expect {
     -- Follow Alloy in forcing the restricting side to be unary
     nonUnaryDomain : { some g <: f } is forge_error "<: requires a set"
     nonUnaryRange : { some f :> g } is forge_error ":> requires a set"
+
+    -- Auto-coercion for integer operands; error for formula operands
+    intOperand : { (w :> 1) = {a: A, i: Int | a->i in w and i = 1} } is checked
+    formulaOperand : { some ((some A) <: g) } is forge_error "<: operator expected"
 }

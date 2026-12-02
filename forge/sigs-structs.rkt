@@ -13,7 +13,8 @@
                   int>/info |int</info| int=/info ite/info))
 (require/typed forge/lang/ast
   [pretty-type-of (-> Any String)]
-  [deparse (-> Any String)])
+  [deparse (-> Any String)]
+  [intexpr->expr/maybe (-> Any #:op Symbol #:info nodeinfo node/expr)])
 (require (prefix-in @ (only-in racket hash not + - max >=))
          (only-in racket thunk curry)
          (prefix-in @ racket/set))
@@ -890,8 +891,11 @@ Returns whether the given run resulted in sat or unsat, respectively.
         (<:helper a b (nodeinfo #,(build-source-location stx) check-lang #f)))]))
 
 ; a <: b is b & (a -> univ_2 -> ... -> univ_{arity(b)})
-(: <:helper (-> node/expr node/expr nodeinfo node/expr))
-(define (<:helper a b info)
+(: <:helper (-> Any Any nodeinfo node/expr))
+(define (<:helper raw-a raw-b info)
+  ; As in Alloy, auto-coerce ints to expressions
+  (define a (intexpr->expr/maybe raw-a #:op '<: #:info info))
+  (define b (intexpr->expr/maybe raw-b #:op '<: #:info info))
   (domain-check<: a b (nodeinfo-loc info))
   (warn-wide-restriction "<:" b info)
   (define padding (univ-padding a b))
@@ -907,8 +911,11 @@ Returns whether the given run resulted in sat or unsat, respectively.
         (:>helper a b (nodeinfo #,(build-source-location stx) check-lang #f)))]))
 
 ; a :> b is a & (univ_1 -> ... -> univ_{arity(b)-1} -> b)
-(: :>helper (-> node/expr node/expr nodeinfo node/expr))
-(define (:>helper a b info)
+(: :>helper (-> Any Any nodeinfo node/expr))
+(define (:>helper raw-a raw-b info)
+  ; As in Alloy, auto-coerce ints to expressions
+  (define a (intexpr->expr/maybe raw-a #:op ':> #:info info))
+  (define b (intexpr->expr/maybe raw-b #:op ':> #:info info))
   (domain-check:> a b (nodeinfo-loc info))
   (warn-wide-restriction ":>" a info)
   (define padding (univ-padding b a))
