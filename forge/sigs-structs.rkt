@@ -889,7 +889,7 @@ Returns whether the given run resulted in sat or unsat, respectively.
       (quasisyntax/loc stx 
         (<:helper a b (nodeinfo #,(build-source-location stx) check-lang #f)))]))
 
-; TODO: this only functions for binary relations
+; a <: b is b & (a -> univ_2 -> ... -> univ_{arity(b)})
 (: <:helper (-> node/expr node/expr nodeinfo node/expr))
 (define (<:helper a b info)
   (domain-check<: a b (nodeinfo-loc info))
@@ -906,7 +906,7 @@ Returns whether the given run resulted in sat or unsat, respectively.
       (quasisyntax/loc stx
         (:>helper a b (nodeinfo #,(build-source-location stx) check-lang #f)))]))
 
-; TODO: this only functions for binary relations
+; a :> b is a & (univ_1 -> ... -> univ_{arity(b)-1} -> b)
 (: :>helper (-> node/expr node/expr nodeinfo node/expr))
 (define (:>helper a b info)
   (domain-check:> a b (nodeinfo-loc info))
@@ -935,22 +935,20 @@ Returns whether the given run resulted in sat or unsat, respectively.
 
 (: domain-check<: (-> node/expr node/expr Any Void))
 (define (domain-check<: a b loc)
-  (unless (or (equal? (node/expr-arity a) 1)
-              (equal? (node/expr-arity b)
-                      (@+ 1 (node/expr-arity a))))
+  ; Echo Alloy
+  (unless (equal? (node/expr-arity a) 1)
     (raise-forge-error
-     #:msg (format "<: argument has incorrect arity (~a vs. ~a) in ~a <: ~a"
-                   (node/expr-arity a) (node/expr-arity b) (deparse a) (deparse b))
+     #:msg (format "<: requires a set (arity 1) on its left, but ~a has arity ~a in ~a <: ~a"
+                   (deparse a) (node/expr-arity a) (deparse a) (deparse b))
      #:context loc)))
 
 (: domain-check:> (-> node/expr node/expr Any Void))
 (define (domain-check:> a b loc)
-  (unless (or (equal? (node/expr-arity b) 1)
-              (equal? (node/expr-arity a)
-                      (@+ 1 (node/expr-arity b))))
+  ; Echo Alloy
+  (unless (equal? (node/expr-arity b) 1)
     (raise-forge-error
-     #:msg (format ":> argument has incorrect arity (~a vs. ~a) in ~a :> ~a"
-                   (node/expr-arity a) (node/expr-arity b) (deparse a) (deparse b))
+     #:msg (format ":> requires a set (arity 1) on its right, but ~a has arity ~a in ~a :> ~a"
+                   (deparse b) (node/expr-arity b) (deparse a) (deparse b))
      #:context loc)))
 
 ; A Field relation is functional if it has a functional breaker assigned.
