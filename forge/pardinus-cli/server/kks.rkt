@@ -3,6 +3,7 @@
 (require (only-in racket/syntax format-symbol))
 
 (require forge/shared)
+(require (only-in forge/lang/ast raise-forge-warning))
 (require racket/class racket/match)
 (require forge/pardinus-cli/server/pardinus-server
          forge/solver-specific/server-common
@@ -17,7 +18,13 @@
 
 (define server-name "Pardinus")
 
-(provide start-server) 
+(provide start-server native-glucose-available? predict-native-glucose-available?)
+
+; Solver-level warnings should prevent caching for the run yielding the warning.
+(provide warning-count)
+(define warnings-received 0)
+(define (note-warning!) (set! warnings-received (add1 warnings-received)))
+(define (warning-count) warnings-received)
 (define (start-server [solver-type 'stepper] [solver-subtype 'default] [java-exe #f])
   (when (>= (get-verbosity) VERBOSITY_HIGH)
     (printf "Starting ~a server.~n" server-name))
@@ -170,6 +177,7 @@
 ; that form a minimal unsatisfiable core.  The produced
 ; list will be non-empty if the underlying solver was
 ; instructed to provide cores; it will be empty otherwise.
+
 (define (read-solution port err-port)
   (define result (read port))
   (when (> (get-verbosity) VERBOSITY_LOW)
@@ -179,6 +187,11 @@
     ;; (It will be printed above if verbosity is > low.)
     ;; Continue looking for a real solution.
     [(list (== 'info ) _ ...)
+     (read-solution port err-port)]
+    ; Pardinus reports problems that are recoverable with `(warning "...")`.
+    [(list (== 'warning) (? string? msg))
+     (note-warning!)
+     (raise-forge-warning #:msg msg #:context server-name)
      (read-solution port err-port)]
     
     ;; SAT results. Engine MUST provide statistics, run name, and metadata elements
@@ -216,12 +229,16 @@
 
 (define (read-evaluation port err-port)
   (define result (read port))
-  (when (>= (get-verbosity) VERBOSITY_LOW)
+  (when (> (get-verbosity) VERBOSITY_LOW)
     (writeln result))
   (match result
     ;; A message that was put in the buffer for debugging/info. Ignore it.
     ;; (It will be printed above if verbosity is > low.)
     [(list (== 'info ) _ ...)
+     (read-evaluation port err-port)]
+    [(list (== 'warning) (? string? msg))
+     (note-warning!)
+     (raise-forge-warning #:msg msg #:context server-name)
      (read-evaluation port err-port)]
     [(list (== 'evaluated) (== ':expression) atoms)
      (cons 'expression atoms)]
@@ -236,8 +253,9 @@
      (port-echo err-port (current-error-port) #:title server-name)
      (error (format "~a CLI shut down unexpectedly while evaluating!" server-name))]))
 
-; TODO: echo-port will block if the solver process is still running and nothing
-;   is in the err buffer. But ideally we would be flushing the err buffer on every read.
+; port-echo reads until end-of-file, so use it only after the solver has shut down.
+;   While the solver may still be running, use port-echo-available.
+; TODO: the solver's error log is only shown when something goes wrong (error path)
 
 (define (read-ack port err-port)
   (define result (read port))
@@ -248,6 +266,10 @@
     ;; (It will be printed above if verbosity is > low.)
     [(list (== 'info ) _ ...)     
      (read-ack port err-port)]
+    [(list (== 'warning) (? string? msg))
+     (note-warning!)
+     (raise-forge-warning #:msg msg #:context server-name)
+     (read-ack port err-port)]
     [(list (== 'ack) id)     
      id]    
     [(== eof)
@@ -256,5 +278,16 @@
      (error (format "~a CLI shut down unexpectedly while sending problem definition!" server-name))]
     [else
      ; *** FLUSH ERROR OUTPUT FROM WORKER PROCESS ***
-     (port-echo err-port (current-error-port) #:title server-name)
+     (port-echo-available err-port (current-error-port) #:title server-name)
      (error (format "Bad syntax in response from solver: ~a" result))]))
+
+; Echo what the port holds right now (even if no EOF yet, or ever)
+(define (port-echo-available in-port out-port #:title [title #f])
+  (define so-far (open-output-bytes))
+  (define buffer (make-bytes 4096))
+  (let loop ()
+    (define n (read-bytes-avail!* buffer in-port))
+    (when (exact-positive-integer? n)
+      (write-bytes buffer so-far 0 n)
+      (loop)))
+  (port-echo (open-input-bytes (get-output-bytes so-far)) out-port #:title title))

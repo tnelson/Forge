@@ -65,16 +65,11 @@
   (syntax-parse tree #:datum-literals (NT-AlloyModule NT-ModuleDecl NT-Import)
     [(NT-AlloyModule (~optional (~and module-decl
                                       (NT-ModuleDecl _ ...)))
-                     ;(~seq (~and import
-                     ;            (Import _ ...)) ...)
-                     (~seq (~and import (NT-Import _)) ...)
+                     (~seq (~and import (NT-Import _ ...)) ...)
                      . parags)
      #:with (paragraphs ...)
             (quasisyntax/loc tree
               #,(replace-ints-paragraph* (syntax/loc tree parags)))
-            ;(printf "Module-decl ~a~n~n" #'(~? module-decl "None present"))
-            ;(printf "Imports: ~a~n~n" #'(import ...))
-            ;(printf "Paragraphs: ~a~n~n" #'(paragraphs ...))
 
      ;; Reorder paragraphs into tiers (see declaration-hoisting comment above).
      ;; Original order within each tier is preserved.
@@ -90,11 +85,9 @@
         ; The module body with integers coerced, imports removed, declarations hoisted
         (quasisyntax/loc tree
          (NT-AlloyModule (~? module-decl)
-                      ;import ...
                       #,@reordered)))]))
 
 (define (replace-ints-expr expr)
-  ;(printf "Replace-int-expr: ~a~n~n" expr)
   (syntax-parse expr #:datum-literals (Name QualName Const Number)
     [(_ (Const (~optional "-") (Number n)))
      (quasisyntax/loc expr
@@ -112,7 +105,6 @@
     [_ expr]))
 
 (define (replace-ints-paragraph paragraph)
-  ;(printf "Replace-ints-paragraph ~a~n~n" paragraph)
   ; InstDecl : /INST-TOK Name Bounds Scope?  
   (syntax-parse paragraph #:datum-literals (IntsDecl Bounds)
     [(InstDecl name 
@@ -215,18 +207,17 @@
                          ;; Declare submodule "main"
                          (module+ main
                            ; Invoke the execs submodule
-                           (require (submod ".." execs)))                                    
+                           (require (submod ".." execs))
+                           ; If a test failure report is delayed, the run must still exit non-zero.
+                           (raise-if-tests-failed))
                          ))
          
          (define module-datum `(module forge-mod forge/lang/expander
                                  ,@final))
-         
+
          ; For debugging purposes, convert to a datum first or pretty-format will truncate.
-         ;(printf "Ints-coerced: ~a~n" (pretty-format (syntax->datum ints-coerced)))
-         ;printf "Parse-tree (converted to datum:~n   ~a~n" (pretty-format (syntax->datum parse-tree)))
-         
+
          (define result (datum->syntax #f module-datum))
-         ;(printf "debug result of expansion: ~a~n" result)
          result)
        )]))
        

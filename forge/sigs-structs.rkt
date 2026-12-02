@@ -14,7 +14,7 @@
 (require/typed forge/lang/ast
   [pretty-type-of (-> Any String)]
   [deparse (-> Any String)])
-(require (prefix-in @ (only-in racket hash not +))
+(require (prefix-in @ (only-in racket hash not + - max >=))
          (only-in racket thunk curry)
          (prefix-in @ racket/set))
 (require racket/match
@@ -252,7 +252,8 @@
 ;   this will send back info about crashes, but shouldn't spam (and possibly overfill) stderr.
 (define DEFAULT-OPTIONS : (HashTable Symbol Any)
   (hash 'eval-language     'surface
-        'solver            'SAT4J
+        ; The default solver, whatever it is set to in send-to-solver.rkt. 
+        'solver            'default
         'backend           'pardinus
         'sb                20
         'coregranularity   0
@@ -271,6 +272,8 @@
         'engine_verbosity  1
         'test_keep         'first
         'no_overflow       'false
+        'fol2bool_cache_record_limit #f
+        'solve_cache       (if (equal? (getenv "FORGE_SOLVE_CACHE") "off") 'off 'on)
         'java_exe_location #f))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -294,22 +297,22 @@
 (define (oneof-pred lst)
   (lambda ([x : Any]) (if (member x lst) #t #f)))
 
-(define VALID_BUILTIN_SOLVERS '(SAT4J Glucose MiniSat MiniSatProver PMaxSAT4J))
+(define VALID_BUILTIN_SOLVERS '(default SAT4J Glucose MiniSat MiniSatProver PMaxSAT4J))
 
 (define option-types
   (hash 'eval-language symbol?
         ; allow for custom solver path given as a string
         'solver (lambda ([x : Any]) (or (member x VALID_BUILTIN_SOLVERS) (string? x)))
         'backend symbol?
-        ; 'verbosity exact-nonnegative-integer?
         'sb exact-nonnegative-integer?
-        'coregranularity exact-nonnegative-integer?
-        'logtranslation exact-nonnegative-integer?
+        ; Pardinus only accepts these ranges.
+        'coregranularity (lambda ([x : Any]) (and (exact-integer? x) (<= 0 x 3)))
+        'logtranslation (lambda ([x : Any]) (and (exact-integer? x) (<= 0 x 2)))
         'min_tracelength exact-positive-integer?
         'max_tracelength exact-positive-integer?
         'problem_type symbol?
         'target_mode (oneof-pred '(close_noretarget far_noretarget close_retarget far_retarget hamming_cover))
-        'core_minimization symbol?
+        'core_minimization (oneof-pred '(fast rce hybrid))
         'skolem_depth exact-integer?
         'local_necessity symbol?
         'run_sterling (lambda (x) (or (symbol? x)
@@ -325,6 +328,8 @@
         'engine_verbosity exact-nonnegative-integer?
         'test_keep (oneof-pred '(first last))
         'no_overflow (oneof-pred '(false true))
+        'fol2bool_cache_record_limit (lambda (x) (or (not x) (exact-positive-integer? x)))
+        'solve_cache (oneof-pred '(on off))
         'java_exe_location (lambda (x) (or (equal? x #f) (string? x)))))
 
 (define option-types-names
@@ -332,13 +337,13 @@
         'solver (format "one of ~a or a path string" VALID_BUILTIN_SOLVERS)
         'backend "symbol"
         'sb "non-negative integer"
-        'coregranularity "non-negative integer"
-        'logtranslation "non-negative integer"
+        'coregranularity "an integer from 0 to 3"
+        'logtranslation "an integer from 0 to 2"
         'min_tracelength "positive integer"
         'max_tracelength "positive integer"
         'problem_type "symbol"
         'target_mode "one of: close_noretarget far_noretarget close_retarget far_retarget hamming_cover"
-        'core_minimization "symbol"
+        'core_minimization "one of: fast rce hybrid"
         'skolem_depth "integer"
         'local_necessity "symbol"
         'run_sterling "symbol, string, or sequence of strings"
@@ -348,6 +353,8 @@
         'engine_verbosity "non-negative integer"
         'test_keep "one of: first or last"
         'no_overflow "one of: false or true"
+        'fol2bool_cache_record_limit "positive integer"
+        'solve_cache "one of: on or off"
         'java_exe_location "string"))
 
 
@@ -720,26 +727,27 @@ Returns whether the given run resulted in sat or unsat, respectively.
 (: close-run (-> Run Void))
 (define (close-run run)
   (unless (is-run-closed? run)
-    (assert-solver-process-alive run)
     (when (>= (get-verbosity) VERBOSITY_HIGH)
           (printf "Clearing run ~a. Keeping engine process active...~n" (Run-name run)))
     ; Cut off this Run's ability to query the solver, since it's about to be closed
     ; This state is referenced in the instance-generator thunk
     (add-closed-run-name! (Run-name run))
 
-    ; Since we're using a single process now, send it instructions to clear this run
-    ; Different backends will be cleared in different ways.
-    (define backend (get-option (Run-run-spec run) 'backend))
-    (match backend
-      ['pardinus
-       (parameterize ([pardinus-port (get-stdin run)])
-         (pardinus-clear (Run-name run))
-         (flush-output (get-stdin run)))]
-      ['smtlibtor
-       (cvc5-smtlib-display (get-stdin run) "(reset)")]
-      [else
-       (raise-forge-error #:msg (format "Unsupported backend when closing solver run: ~a" backend)
-                          #:context #f)])))
+    ; If the process is already gone, we have nothing to clear anymore. 
+    (when (is-solver-process-alive? run)
+      ; Since we're using a single process now, send it instructions to clear this run
+      ; Different backends will be cleared in different ways.
+      (define backend (get-option (Run-run-spec run) 'backend))
+      (match backend
+        ['pardinus
+         (parameterize ([pardinus-port (get-stdin run)])
+           (pardinus-clear (Run-name run))
+           (flush-output (get-stdin run)))]
+        ['smtlibtor
+         (cvc5-smtlib-display (get-stdin run) "(reset)")]
+        [else
+         (raise-forge-error #:msg (format "Unsupported backend when closing solver run: ~a" backend)
+                            #:context #f)]))))
 
 ; is-solver-process-alive? :: Run -> Boolean
 ; This reports whether the _solver server process_ is running;
@@ -881,11 +889,13 @@ Returns whether the given run resulted in sat or unsat, respectively.
       (quasisyntax/loc stx 
         (<:helper a b (nodeinfo #,(build-source-location stx) check-lang #f)))]))
 
-; TODO: this only functions for binary relations
+; a <: b is b & (a -> univ_2 -> ... -> univ_{arity(b)})
 (: <:helper (-> node/expr node/expr nodeinfo node/expr))
 (define (<:helper a b info)
   (domain-check<: a b (nodeinfo-loc info))
-  (&/func b (->/func a univ #:info info) #:info info))
+  (warn-wide-restriction "<:" b info)
+  (define padding (univ-padding a b))
+  (&/func b (if (empty? padding) a (app-e ->/func info (cons a padding))) #:info info))
 
 (define-syntax (:> stx)
   (syntax-case stx ()
@@ -896,28 +906,49 @@ Returns whether the given run resulted in sat or unsat, respectively.
       (quasisyntax/loc stx
         (:>helper a b (nodeinfo #,(build-source-location stx) check-lang #f)))]))
 
-; TODO: this only functions for binary relations
+; a :> b is a & (univ_1 -> ... -> univ_{arity(b)-1} -> b)
 (: :>helper (-> node/expr node/expr nodeinfo node/expr))
 (define (:>helper a b info)
   (domain-check:> a b (nodeinfo-loc info))
-  (&/func a (->/func univ b #:info info) #:info info))
+  (warn-wide-restriction ":>" a info)
+  (define padding (univ-padding b a))
+  (&/func a (if (empty? padding) b (app-e ->/func info (append padding (list b)))) #:info info))
+
+(: arity-of (-> node/expr Integer))
+(define (arity-of e)
+  (assert (node/expr-arity e) exact-integer?))
+
+; one `univ` component for each column of `rel` that isn't covered by the restricting set
+(: univ-padding (-> node/expr node/expr (Listof node/expr)))
+(define (univ-padding restricting-set rel)
+  (make-list (@max 0 (@- (arity-of rel) (arity-of restricting-set))) univ))
+
+; Warning: if a user applies <: or :> to arity 4 or higher, the Alloy "univ" construction
+; gets slow, and if people need this we might want to consider a join-based construction.
+(: warn-wide-restriction (-> String node/expr nodeinfo Void))
+(define (warn-wide-restriction op rel info)
+  (when (@>= (arity-of rel) 4)
+    (raise-forge-warning
+     #:msg (format "~a on a relation of arity ~a may be slow. This may be fine, but if you see bad performance, please reach out to the Forge team."
+                   op (arity-of rel))
+     #:context info)))
 
 (: domain-check<: (-> node/expr node/expr Any Void))
 (define (domain-check<: a b loc)
-  (unless (equal? (node/expr-arity b)
-                  (@+ 1 (node/expr-arity a)))
+  ; Echo Alloy
+  (unless (equal? (node/expr-arity a) 1)
     (raise-forge-error
-     #:msg (format "<: argument has incorrect arity (~a vs. ~a) in ~a <: ~a"
-                   (node/expr-arity a) (node/expr-arity b) (deparse a) (deparse b))
+     #:msg (format "<: requires a set (arity 1) on its left, but ~a has arity ~a in ~a <: ~a"
+                   (deparse a) (node/expr-arity a) (deparse a) (deparse b))
      #:context loc)))
 
 (: domain-check:> (-> node/expr node/expr Any Void))
 (define (domain-check:> a b loc)
-  (unless (equal? (node/expr-arity a)
-                  (@+ 1 (node/expr-arity b)))
+  ; Echo Alloy
+  (unless (equal? (node/expr-arity b) 1)
     (raise-forge-error
-     #:msg (format ":> argument has incorrect arity (~a vs. ~a) in ~a :> ~a"
-                   (node/expr-arity a) (node/expr-arity b) (deparse a) (deparse b))
+     #:msg (format ":> requires a set (arity 1) on its right, but ~a has arity ~a in ~a :> ~a"
+                   (deparse b) (node/expr-arity b) (deparse a) (deparse b))
      #:context loc)))
 
 ; A Field relation is functional if it has a functional breaker assigned.
@@ -937,11 +968,24 @@ Returns whether the given run resulted in sat or unsat, respectively.
 
 ; Do not check integer literals with respect to bitwidth for these backends
 (define UNBOUNDED_INT_BACKENDS : (Listof Symbol) '(smtlibtor))
+; 
+; Memoization for `primify`, below; the key is a run-or-state object. 
+(: primify-cache (Weak-HashTable (U Run Run-spec State) (Mutable-HashTable Symbol (Listof Symbol))))
+(define primify-cache (make-weak-hasheq))
 
 ; Turn signame into list of all primsigs it contains
 ; Note we use Alloy-style "_remainder" names here; these aren't necessarily embodied in Forge
 (: primify (-> (U Run Run-spec State) (U Symbol String) (Listof Symbol)))
 (define (primify run-or-state raw-signame)
+  (define signame (if (string? raw-signame) (string->symbol raw-signame) raw-signame))
+  (: prims-by-sig (Mutable-HashTable Symbol (Listof Symbol)))
+  (define prims-by-sig
+    (hash-ref! primify-cache run-or-state
+               (lambda () (ann (make-hasheq) (Mutable-HashTable Symbol (Listof Symbol))))))
+  (hash-ref! prims-by-sig signame (lambda () (primify-uncached run-or-state signame))))
+
+(: primify-uncached (-> (U Run Run-spec State) (U Symbol String) (Listof Symbol)))
+(define (primify-uncached run-or-state raw-signame)
   (let ([signame : Symbol (cond [(string? raw-signame) (string->symbol raw-signame)]
                                 [(Sig? raw-signame) (Sig-name raw-signame)]
                                 [else raw-signame])])

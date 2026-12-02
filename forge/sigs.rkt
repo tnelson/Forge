@@ -1,6 +1,8 @@
 #lang racket/base
 
 (require (only-in racket/function thunk)
+         (only-in racket/string string-join)
+         (only-in racket/promise delay force)
          (only-in racket/list first second rest empty empty? flatten remove-duplicates last)
          (only-in racket/pretty pretty-print)
          (prefix-in @ (only-in racket/base display max min - +)) 
@@ -19,6 +21,7 @@
          forge/utils/target-oriented)
 (require (only-in forge/lang/reader [read-syntax read-surface-syntax]))
 (require forge/server/eval-model)
+(require (only-in forge/solver-specific/solve-cache note-solve-expectation! clear-solve-cache!))
 (require forge/server/forgeserver)
 (require forge/solver-specific/translate-to-kodkod-cli
          forge/solver-specific/translate-from-kodkod-cli
@@ -130,7 +133,6 @@
 (define (state-add-sig state name new-sig extends)
   (when (member name (State-sig-order state))
     (raise-user-error (format "tried to add sig ~a, but it already existed" name)))
-  ;(define new-sig (Sig name rel one abstract extends))
   (when (and extends (not (member extends (State-sig-order state))))
     (raise-user-error (format "Can't extend nonexistent sig ~a. Options were: ~a"
                               extends (State-sig-order state))))
@@ -147,7 +149,6 @@
 (define (state-add-relation state name new-relation)
   (when (member name (State-relation-order state))
     (error (format "tried to add relation ~a, but it already existed" name)))
-  ;(define new-relation (Relation name rel rel-sigs breaker))
   (define new-state-relations (hash-set (State-relations state) name new-relation))
   (define new-state-relation-order (append (State-relation-order state) (list name)))
   (struct-copy State state
@@ -283,10 +284,6 @@
          (define true-sigs (list (thunk (get-sig curr-state sig1))
                                  (thunk (get-sig curr-state sig2))
                                  (thunk (get-sig curr-state sigs)) ...))
-         ;(printf "relation sigs: ~a~n" (list sig1 sig2 sigs ...))
-         ; (define true-sigs (map (compose Sig-name ;;; Bugged since relation before sig in #lang forge
-         ;                                 (curry get-sig curr-state ))
-         ;                        (list sig1 sig2 sigs ...)))
          (define true-breaker (~? breaker #f))
          (define checker-hash (get-ast-checker-hash))
          (when (hash-has-key? checker-hash 'field-decl) ((hash-ref checker-hash 'field-decl) true-breaker))
@@ -308,10 +305,6 @@
          (define true-sigs (list (thunk (get-sig curr-state sig1))
                                  (thunk (get-sig curr-state sig2))
                                  (thunk (get-sig curr-state sigs)) ...))
-         ;(printf "relation sigs: ~a~n" (list sig1 sig2 sigs ...))
-         ; (define true-sigs (map (compose Sig-name ;;; Bugged since relation before sig in #lang forge
-         ;                                 (curry get-sig curr-state ))
-         ;                        (list sig1 sig2 sigs ...)))
          (define true-breaker (~? breaker #f))
          (define checker-hash (get-ast-checker-hash))
          (when (hash-has-key? checker-hash 'field-decl) ((hash-ref checker-hash 'field-decl) true-breaker))
@@ -373,6 +366,24 @@
 ; this parameter, make sure it is done in a normal function, not a macro.
 (define helpers-enclosing (make-parameter '()))
 
+; Check whether the parameter list and argument list are the same length. 
+(define (helper-args kind name params args info)
+  (cond [(null? params) (values '() args)]
+        [(equal? (length params) (length args)) (values args '())]
+        [else (raise-forge-error
+               #:msg (format "~a ~a takes ~a argument~a (~a), but was given ~a."
+                             (string-titlecase kind) name (length params) (if (equal? 1 (length params)) "" "s")
+                             (string-join (map symbol->string params) ", ") (length args))
+               #:context info)]))
+
+; Extra arguments apply as a box join would.
+(define (apply-helper-value value extra kind name info)
+  (cond [(null? extra) value]
+        [(procedure? value) (apply value extra)]
+        [else (raise-forge-error
+               #:msg (format "Tried to give arguments to a ~a, but it takes none: ~a." kind name)
+               #:context info)]))
+
 ; Check that parameter names don't shadow existing definitions.
 ; Called at runtime (file load time) when pred/fun is being defined.
 (define (check-param-shadowing! param-names helper-kind helper-name context-info)
@@ -391,50 +402,17 @@
        #:context context-info))))
 
 ; Declare a new predicate
-; Two cases: one with args, and one with no args
 (define-syntax (pred stx)
   (syntax-parse stx
-    ;;;;;;;;;;;;;;;;;
-    ; 0-args case: predicate is already the AST node value, without calling it
     [(pred pt:pred-type
            (~optional (#:lang check-lang) #:defaults ([check-lang #''checklangNoCheck]))
-           name:id conds:expr ...+)
-     (with-syntax ([decl-info #`(nodeinfo #,(build-source-location stx) check-lang #f)]
-                   [inner-unsyntax #'unsyntax]
-                   [functionname (format-id #'name "~a/func" #'name)])
-       (quasisyntax/loc stx
-         (begin
-           ; Break the chain of macro expansions with a runtime procedure.
-           (define (functionname #:info [the-info #f])
-             ; Check: cyclic references?
-             (when (member 'name (helpers-enclosing))
-               (raise-forge-error #:msg (format "recursive predicate detected: ~a eventually called itself. The chain of calls involved: ~a.~n"
-                                                'name (helpers-enclosing))
-                                  #:context the-info))
-             (parameterize ([helpers-enclosing (cons 'name (helpers-enclosing))])
-               (pt.seal (node/fmla/pred-spacer the-info 'name '() (&&/info the-info conds ...)))))
-
-           ; - Use a macro in order to capture the location of the _use_.
-           ; For 0-arg predicates, produce the AST node immediately.
-           (define-syntax (name stx2)
-             (syntax-parse stx2
-               [name
-                (quasisyntax/loc stx2
-                  (let ([ast-node (functionname #:info (nodeinfo (inner-unsyntax (build-source-location stx2)) check-lang #f))])
-                    (update-state! (state-add-pred curr-state 'name ast-node))
-                    ast-node))]))
-           
-           (update-state! (state-add-pred curr-state 'name functionname)))))]
-
-    ;;;;;;;;;;;;;;;;;
-    ; >= 1-args case: predicate must be called to evaluate it
-    [(pred pt:pred-type
-           (~optional (#:lang check-lang) #:defaults ([check-lang #''checklangNoCheck]))
-           (name:id decls:param-decl-class  ...+) conds:expr ...+)
+           (name:id decls:param-decl-class ...) conds:expr ...+)
      (with-syntax ([decl-info #`(nodeinfo #,(build-source-location stx) check-lang #f)]
                    [inner-unsyntax #'unsyntax])
        (define result-stx
-         (with-syntax ([functionname (format-id #'name "~a/func" #'name)])
+         (with-syntax ([functionname (format-id #'name "~a/func" #'name)]
+                       ; For 0-arg predicates, produce the AST node immediately.
+                       [(wrap ...) (if (null? (syntax->list #'(decls.name ...))) #'(let ([rest-args '()])) #'(lambda rest-args))])
            (quasisyntax/loc stx
              (begin
                ; Check for parameter name shadowing
@@ -451,13 +429,17 @@
                    ; If it's just the macro name, expand to a lambda that can take the same arguments when available
                    [name:id
                     (quasisyntax/loc stx2
-                      (lambda (decls.name ...)
-                        (functionname decls.name ...
-                                      #:info (nodeinfo
-                                              (inner-unsyntax (build-source-location stx2)) check-lang #f))))]))
+                      (wrap ...
+                        (apply functionname rest-args
+                               #:info (nodeinfo
+                                       (inner-unsyntax (build-source-location stx2)) check-lang #f))))]))
                
+               ; Break the chain of macro expansions with a runtime procedure.
                ; - "pred spacer" added to record use of predicate along with original argument declarations etc.
-               (define (functionname decls.name ... #:info [the-info #f])
+               (define (functionname #:info [the-info #f] . args)
+                 (define-values (bound extra) (helper-args "predicate" 'name '(decls.name ...) args the-info))
+                 (apply-helper-value (apply build bound #:info the-info) extra "predicate" 'name the-info))
+               (define (build decls.name ... #:info [the-info #f])
                  (unless (or (integer? decls.name) (node/expr? decls.name) (node/int? decls.name))
                    (error (format "Argument '~a' to pred ~a was not a Forge expression, integer-expression, or Racket integer. Got ~v instead."
                                   'decls.name 'name decls.name)))
@@ -472,7 +454,10 @@
                                                    (&&/info the-info conds ...)))))
                
                (update-state! (state-add-pred curr-state 'name functionname)))))) 
-       result-stx)]))
+       result-stx)]
+    ; Rewrite (pred name cond ...) as (pred (name) cond ...) for previous clause
+    [(pred (~and pre (~not _:id)) ... name:id conds:expr ...+)
+     (syntax/loc stx (pred pre ... (name) conds ...))]))
 
 (define/contract (repeat-product expr count)
   [@-> node/expr? number? node/expr?]
@@ -485,16 +470,18 @@
 ; (fun (name (var expr <multiplicity>]) ...) body)
 (define-syntax (fun stx)
   (syntax-parse stx
-    [(fun (name:id decls:param-decl-class ...+)
+    [(fun (name:id decls:param-decl-class ...)
           result:expr
           ; Note: default for *attribute*
           (~optional (~seq #:codomain codomain:codomain-class)
-                     #:defaults ([codomain.mexpr #'(mexpr (repeat-product univ (node/expr-arity result))
-                                                          (if (> (node/expr-arity result) 1) 'set 'one))])))
-     ; TODO: there is no check-lang in this macro; does that mean that language-level details are lost within a helper fun?
+                     #:defaults ([codomain.mexpr #'(mexpr (repeat-product univ (node/expr-arity safe-result))
+                                                          (if (> (node/expr-arity safe-result) 1) 'set 'one))])))
+     (define no-params? (null? (syntax->list #'(decls.name ...))))
      (define result-syntax
        (with-syntax ([decl-info #`(nodeinfo #,(build-source-location stx) 'checklangNoCheck #f)]
                      [functionname (format-id #'name "~a/func" #'name)]
+                     ; With no parameters, produce the AST node immediately.
+                     [(wrap ...) (if no-params? #'(let ([rest-args '()])) #'(lambda rest-args))]
                      [inner-unsyntax #'unsyntax])
          (quasisyntax/loc stx
            (begin
@@ -510,10 +497,15 @@
                                                        (inner-unsyntax (build-source-location stx2)) 'checklangNoCheck #f)))]
                  [name:id
                   (quasisyntax/loc stx2
-                    (lambda (decls.name ...)
-                      (functionname decls.name ... #:info (nodeinfo (inner-unsyntax (build-source-location stx2)) 'checklangNoCheck #f))))]))
+                    (wrap ...
+                      (apply functionname rest-args #:info (nodeinfo (inner-unsyntax (build-source-location stx2)) 'checklangNoCheck #f))))]))
              
-             (define (functionname decls.name ... #:info [the-info #f])
+             ; If no parameters, build the body once only, on its first use.
+             #,@(if no-params? (list #'(define body-once (delay result))) '())
+             (define (functionname #:info [the-info #f] . args)
+               (define-values (bound extra) (helper-args "function" 'name '(decls.name ...) args the-info))
+               (apply-helper-value (apply build bound #:info the-info) extra "function" 'name the-info))
+             (define (build decls.name ... #:info [the-info #f])
                (unless (or (integer? decls.name) (node/expr? decls.name) (node/int? decls.name))
                  (error (format "Argument '~a' to fun ~a was not a Forge expression, integer-expression, or Racket integer. Got ~v instead."
                                 'decls.name 'name decls.name)))
@@ -524,20 +516,27 @@
                                     #:context the-info))
                (parameterize ([helpers-enclosing (cons 'name (helpers-enclosing))])
                  ; avoid expanding result more than once
-                 (define result-once result)
+                 (define result-once #,(if no-params? #'(force body-once) #'result))
                  ; maintain the invariant that helper functions are always rel-expression valued
                  (define safe-result
                    (cond [(node/int? result-once)
                           (node/expr/op-on-ints/sing (node-info result-once) 1 (list result-once))]
                          [else result-once]))
                  ; - "fun spacer" added to record use of function along with original argument declarations etc.           
-                 (node/expr/fun-spacer
-                  the-info                      ; from node
-                  (node/expr-arity safe-result) ; from node/expr
-                  'name
-                  (list (apply-record 'decls.name decls.mexpr decls.name) ...)
-                  codomain.mexpr
-                  safe-result)))
+                 (cond
+                   ; an Int-valued function with 0 parameters should stay an Int.
+                   [(and #,no-params? (or (node/int? result-once) (integer? result-once))) result-once]
+                   [(not (node/expr? safe-result))
+                    (raise-forge-error #:msg (format "The body of function ~a must be an expression." 'name)
+                                       #:context safe-result)]
+                   [else
+                    (node/expr/fun-spacer
+                     the-info                      ; from node
+                     (node/expr-arity safe-result) ; from node/expr
+                     'name
+                     (list (apply-record 'decls.name decls.mexpr decls.name) ...)
+                     codomain.mexpr
+                     safe-result)])))
              (update-state! (state-add-fun curr-state 'name functionname))))))
      result-syntax]))
 
@@ -547,9 +546,6 @@
   (syntax-parse stx
     [(const name:id value:expr)
       #'(begin
-          ; TODO: this requires 0-ary helper functions to be defined in order.
-          ; Note that if this issue is fixed, suitable checks for cyclic reference
-          ; must be added (see the `pred` and `fun` macros).
           (define name value)
           (update-state! (state-add-const curr-state 'name name)))]))
 
@@ -576,6 +572,10 @@
             (~optional (~or (~seq #:preds (preds ...))
                             (~seq #:preds pred)))
             (~optional (~seq #:scope ((sig:id (~optional lower:nat) upper:nat) ...)))
+            
+            ; `for N` 
+            (~optional (~seq #:default-scope default-scope:nat))
+            
             (~optional (~or (~seq #:bounds (boundss ...))
                             (~seq #:bounds bound)))
             
@@ -591,8 +591,6 @@
                             (~and #:target-contrast target-contrast)))) ...)
      
      (quasisyntax/loc stx (begin
-         ;(define checker-hash (get-ast-checker-hash))
-;         (printf "sigs run ~n ch= ~a~n" checker-hash)
                      
          (define run-name (~? (~@ 'name) (~@ 'no-name-provided)))
          (define run-preds (~? (list preds ...) (~? (list pred) (list))))         
@@ -639,6 +637,7 @@
                            #:name run-name
                            #:preds preds-maybe-with-gadget
                            #:scope run-scope
+                           #:default-scope (~? default-scope #f)
                            #:bounds bounds-maybe-with-gadget
                            #:solver run-solver
                            #:backend run-backend
@@ -724,22 +723,25 @@
 
            ; Only report passing if error was caught/matched as expected
            (unless (or run-reference handler-failed)
-             (when (member 'name (hash-keys (State-runmap curr-state)))
+             (when (and (member 'name (hash-keys (State-runmap curr-state)))
+                        (>= (get-verbosity) VERBOSITY_LOW))
                (printf "Warning: successful `is forge_error` test run left in state environment: ~a.~n" 'name))
              (report-passing-test #:name 'name))]
 
           ; It may not be immediately obvious why we would ever test for unknown,
           ; but it seems reasonable to support it in the engine, regardless.
           [(member 'expected '(sat unsat unknown))           
+           (note-solve-expectation! 'name 'expected)
            run-stx
            (define first-instance (tree:get-value (Run-result name)))
-           (if (not (equal? (if (Sat? first-instance) 'sat 'unsat) 'expected))
+           (define actual (cond [(Sat? first-instance) 'sat]
+                                [(Unsat? first-instance) 'unsat]
+                                [(Unknown? first-instance) 'unknown]))
+           (if (not (equal? actual 'expected))
                (report-test-failure
                 #:name 'name
                 #:msg (format "Failed test ~a. Expected ~a, got ~a.~a"
-                              'name 'expected (cond [(Sat? first-instance) 'sat]
-                                                    [(Unsat? first-instance) 'unsat]
-                                                    [(Unknown? first-instance) 'unknown])
+                              'name 'expected actual
                               ; Report additional info for Sat and Unsat. If Unknown, report nothing.
                               (cond [(Sat? first-instance)
                                      (format " Found instance ~a" first-instance)]
@@ -753,7 +755,7 @@
                       (close-run name)))]
 
           [(equal? 'expected 'checked)
-           ;#,(syntax/loc stx (check name args ...))
+           (note-solve-expectation! 'name 'checked)
            check-stx
            (define first-instance (tree:get-value (Run-result name)))
            (cond [(Sat? first-instance)
@@ -801,6 +803,7 @@
                      (raise-forge-error
                       #:msg (format "example ~a: Can't have examples when problem_type option is temporal" 'name)
                       #:context #,(build-source-location stx)))
+                   (note-solve-expectation! 'name 'sat)
                    run-stx
                    (define first-instance (tree:get-value (Run-result name)))
                    (cond
@@ -840,6 +843,7 @@
                  (raise-forge-error
                   #:msg (format "example ~a: Can't have examples when problem_type option is temporal" 'name)
                   #:context #,(build-source-location stx)))
+               (note-solve-expectation! 'name 'sat)
                run-stx
                (define first-instance (tree:get-value (Run-result name)))
                (cond
@@ -877,12 +881,14 @@
             (~alt
              (~optional (~seq #:preds (pred ...)))
              (~optional (~seq #:scope ((sig:id (~optional lower:nat #:defaults ([lower #'0])) upper:nat) ...)))
+             (~optional (~seq #:default-scope default-scope:nat))
              (~optional (~seq #:bounds (bound ...)))) ...)
      (with-syntax* ([pred-conj (syntax/loc stx (&& (~? (~@ pred ...))))]
                     [neg-pred-conj (syntax/loc stx (! pred-conj))])
        (quasisyntax/loc stx
          (run name (~? (~@ #:preds [neg-pred-conj]))
               (~? (~@ #:scope ([sig lower upper] ...)))
+              (~? (~@ #:default-scope default-scope))
               (~? (~@ #:bounds (bound ...))))))]))
 
 
@@ -945,11 +951,10 @@
                      (forge-lang:parse "/no-name" (forge-lang:make-tokenizer pipe2))]
                     [(equal? (get-option curr-state 'eval-language) 'core)
                      (read-syntax 'Evaluator pipe1)]
-                    [else (raise-user-error
+                    [else (raise-forge-error
                            #:msg "Could not evaluate in current language - must be surface or core."
                            #:context #f)]))
 
-            ;(printf "Run Atoms: ~a~n" (Run-atoms run))
 
             ; Evaluate command
             (define full-command (datum->syntax #f `(let
@@ -958,8 +963,6 @@
                  `[,atom (atom ',atom)])
                  ,expr)))
 
-            (printf "full-command: ~a~n" full-command)
-            
             (define ns (namespace-anchor->namespace (nsa)))
             (define command (eval full-command ns))
             
@@ -1028,12 +1031,6 @@
 ;;;;;; Scope/Bound Updaters ;;;;;;;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-; set-bitwidth :: Scope, int -> Scope
-; Updates the bitwidth for the given Scope.
-;(define (set-bitwidth scope n)
-;  (struct-copy Scope scope
-;               [bitwidth n]))
-;
 
 (define (solution-diff s1 s2)
   (map instance-diff (Sat-instances s1) (Sat-instances s2)))
@@ -1124,7 +1121,8 @@
            (close-run (test-failure-run-or-state (first delayed-test-failures))))
          ; then add this failure to the queue
          (set! delayed-test-failures (cons (test-failure name msg context instance run-or-state sterling)
-                                           delayed-test-failures))]
+                                           delayed-test-failures))
+         (install-failure-hook!)]
         
         [else
          ; Raise a Forge error and stop execution; show Sterling if enabled.
@@ -1145,11 +1143,17 @@
 
 ; To be run at the very end of the Forge execution; reports test failures and opens
 ; only one failure (as only one solver will be kept open, at the moment)
-(define (output-all-test-failures)
+; #:ending-early? reports when a major error or break is ending the entire run.
+(define (output-all-test-failures #:ending-early? [ending-early? #f])
   ; In order, for each failure:  
   (define failures (remove-duplicates (reverse delayed-test-failures)))
+  ; Return to empty-failure-list state.
+  (reset-test-failures!)
+  (set! reported-failure-count (@+ reported-failure-count (length failures)))
   (unless (or (< (get-verbosity) 1) (empty? failures))
-    (printf "~nSome tests failed. Reporting failures in order:~n~n" ))
+    (printf (if ending-early?
+                "~nForge stopped before finishing. Tests that failed before that, in order:~n~n"
+                "~nSome tests failed. Reporting failures in order:~n~n")))
 
   (define last-failure (if (empty? failures) #f (last failures)))
   
@@ -1160,23 +1164,51 @@
               (test-failure-run-or-state failure) (test-failure-sterling failure)))
         
     ; Print the error (don't raise an actual exception)
-    (define sterling-or-instance (if (or (not sterling) (equal? (get-option run 'run_sterling) 'off))
-                                     (format "Sterling disabled for this test. Reporting raw instance data:~n~a" instance)
-                                     (format "Running Sterling to show instance generated, if any.~n~a"
-                                             (if (equal? failure last-failure)
-                                                 "Solver is active; evaluator and next are available."
-                                                 "For all but the final test failure, the solver was closed to save memory; evaluator and next are unavailable."))))
+    (define sterling-or-instance
+      (cond [(or (not sterling) (equal? (get-option run 'run_sterling) 'off))
+             (format "Sterling disabled for this test. Reporting raw instance data:~n~a" instance)]
+            [ending-early? "Forge stopped early, so Sterling will not open."]
+            [else
+             (format "Running Sterling to show instance generated, if any.~n~a"
+                     (if (equal? failure last-failure)
+                         "Solver is active; evaluator and next are available."
+                         "For all but the final test failure, the solver was closed to save memory; evaluator and next are unavailable."))]))
     (raise-forge-error #:msg (format "~a ~a~n~n" msg sterling-or-instance)
                        #:context context
                        #:raise? #f)
     ; Display in Sterling (if run_sterling is enabled)
-    (when (and sterling (equal? failure last-failure))
-      (true-display run)))
-  
-  ; Return to empty-failure-list state.
-  (reset-test-failures!))
+    (when (and sterling (not ending-early?) (equal? failure last-failure))
+      (true-display run))))
+
+; Number of failures reported so far (output-all-test-failures)
+(define reported-failure-count 0)
+
+; If multiple errors are being saved, rather than ending on the first error, 
+; end with a raised exception so exit status is non-zero.
+(define (raise-if-tests-failed)
+  (define n reported-failure-count)
+  (set! reported-failure-count 0)
+  (unless (zero? n)
+    (raise-forge-error #:msg (format "~a test~a failed (details above)." n (if (equal? n 1) "" "s"))
+                       #:context "test summary")))
+
+(define failure-hook-installed? #f)
+; Report failied tests before something like a break ends the run.
+(define (install-failure-hook!)
+  (unless failure-hook-installed?
+    (set! failure-hook-installed? #t)
+    (define old-handler (uncaught-exception-handler))
+    (define main-thread (current-thread))
+    (uncaught-exception-handler
+     (lambda (e)
+       ; An error in another thread does not end the run.
+       (when (eq? (current-thread) main-thread)
+         (with-handlers ([(lambda (x) #t) void])
+           (output-all-test-failures #:ending-early? #t)))
+       (old-handler e)))))
 
 (provide output-all-test-failures
+         raise-if-tests-failed
          report-test-failure
          reset-test-failures!)
 
@@ -1250,6 +1282,9 @@
                                      (string->option-type OPTION-NAME OPTION-VALUE))
                         ; Don't allow the Forge file to reset this option.
                         (set-box! option-overrides (cons (string->symbol OPTION-NAME) (unbox option-overrides))))]
+ [("--clear-solve-cache")
+  "Delete the solve cache before running"
+  (printf "Cleared the solve cache in ~a~n" (clear-solve-cache!))]
  [("-L" "--logfile") LOGFILE-PATH
                      "Log filename"
                      (setup-logfile! LOGFILE-PATH)]

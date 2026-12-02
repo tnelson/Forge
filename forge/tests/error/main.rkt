@@ -31,8 +31,7 @@
 
     (list "expect-fun-args.frg" #rx".*expect-fun-args.frg:11.*got unknown expression type")
     
-    ; TODO: needs to confirm that equality is irrespective of source location (it should be)
-    ;(list "expect-fun-no-args.frg" #rx"TODO")
+    (list "expect-fun-no-args.frg" #rx"expect-fun-no-args.frg:10:30.*Tried to give arguments to a function, but it takes none: xplayer")
 
     ;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -109,7 +108,7 @@
     (list "froglet-is-linear1.frg" #rx"Attempted to set or modify bound")
 
     (list "froglet-reachable-2.frg" #rx"is not a singleton")
-    (list "froglet-reachable-3.frg" #rx"parsing error")
+    (list "froglet-reachable-3.frg" #rx"ill-formed predicate or helper function call")
     (list "froglet-reachable-4.frg" #rx"expected: at least 2")
 
 
@@ -156,6 +155,12 @@
     (list "fun-param-shadows-pred.frg" #rx"Parameter 'helper' in function 'shadowsPred' shadows an existing predicate")
     (list "fun-param-shadows-fun.frg" #rx"Parameter 'getP' in function 'shadowsFun' shadows an existing function")
 
+    (list "default-scope-raised-bounds.frg" #rx"Sig P must contain at least 3 atoms \\(children A, B, C need 1, 1, 1\\), so")
+    (list "default-scope-raised-inst.frg" #rx"Sig A must contain at least 6 atoms, so")
+    (list "test-unreferenced-pred.frg" #rx"Test does not reference p")
+    (list "default-scope-raised-inst-child.frg" #rx"Sig P must contain at least 5 atoms \\(child C needs 5\\), so")
+    (list "missing-scope-warning.frg" #rx"No scope was given for top-level sig\\(s\\) B, P, so the default \\(4\\) is used")
+
     ;;; And these tests ensure that you cannot have arbitrary expressions on the RHS of assertions
     (list "exp-on-rhs-assert.frg" #rx"parsing error")
     (list "exp-on-rhs-quantified-assert.frg" #rx"parsing error")
@@ -166,6 +171,7 @@
     (list "formula_comprehension_multiplicity.frg" #rx"expected to be given")
     (list "hello.frg" #rx"parsing error")
     (list "bsl_multiple_failures.frg" #rx".*?Failed test t1.*?Failed test t2")
+    (list "restriction-arity4-warning.frg" #rx"<: on a relation of arity 4 may be slow.*:> on a relation of arity 4 may be slow")
     
     (list "ill_typed_inst_columns_reversed.frg" #rx"age")
     (list "inst-undefined-bound-child-one.frg" #rx"for an ancestor of")
@@ -211,12 +217,26 @@
     (list "mismatched-arg-type-fun-codomain.frg" #rx"The output of function f is of incorrect type")
     (list "mismatched-arg-type-fun-codomain-non-primsig.frg" #rx"The output of function f is of incorrect type")
     (list "mismatched-arg-type-fun-output-non-primsig.frg" #rx"The output of function f is of incorrect type")
-    (list "mismatched-arg-type-fun-univ-output.frg" #rx"The output of function f is of incorrect type")
+    (list "mismatched-arg-type-fun-univ-output.frg" #rx"Expression was not a singleton value: univ")
     (list "mismatched-arg-type-fun-output-int.frg" #rx"The output of function f is of incorrect type")
     (list "mismatched-arg-type-fun-codomain-int.frg" #rx"The output of function f is of incorrect type")
 
     ;; priming error tests
-    (list "priming-basic.frg" #rx"Prime operator used in non-temporal context")
+    (list "priming-basic.frg" #rx"Prime operator encloses an expression that can never change over time: parent")
+    (list "temporal-repeat-prime.frg" #rx"temporal-repeat-prime.frg:11:.*Prime operator encloses an expression that can never change over time")
+    (list "temporal-op-nonvar.frg" #rx"^(?!.*Temporal operator.*Temporal operator).*temporal-op-nonvar.frg:12:[^\n]*Temporal operator `eventually` encloses a formula that can never change over time")
+    (list "temporal-prev-nonvar.frg" #rx"^(?!.*Temporal operator.*Temporal operator).*temporal-prev-nonvar.frg:15:[^\n]*Temporal operator `prev_state` encloses a formula that can never change over time")
+    
+    (list "temporal-binary-nonvar.frg"
+          (pregexp (string-append
+                    "^(?!(.*Temporal operator){7})"
+                    ".*temporal-binary-nonvar.frg:15:[^\n]*Temporal operator `until` has a right-hand side that can never change over time, so its left-hand side has no effect: \\(not \\(some n : Node \\| n in n.\\^next\\)\\)"
+                    ".*temporal-binary-nonvar.frg:16:[^\n]*Temporal operator `releases` has a right-hand side"
+                    ".*temporal-binary-nonvar.frg:17:[^\n]*Temporal operator `since` has a right-hand side"
+                    ".*temporal-binary-nonvar.frg:18:[^\n]*Temporal operator `triggered` has a right-hand side"
+                    ".*temporal-binary-nonvar.frg:19:[^\n]*Temporal operator `until` has a right-hand side"
+                    ".*temporal-binary-nonvar.frg:20:[^\n]*Temporal operator `until` has a right-hand side")))
+    (list "var-one-sig-warning.frg" #rx"var-one-sig-warning.frg:8:12[^\n]*var has no effect when applied to a one sig; Sun cannot vary over time")
 
     ;; The "is theorem" test construct is temporarily disabled in favor of "is checked";
     ;; it will be re-enabled for complete solver backends only
@@ -225,9 +245,15 @@
     ;; Bad option names
     (list "bad_option_name.frg" #rx"No such option")
     ;; Bad option types
-    (list "bad_option_type.frg" #rx"requires non-negative integer")
-    ;; Bad enum member (checked via option types)
+    (list "bad_option_type.frg" #rx"requires an integer from 0 to 2")
+    ;; Bad enum member 
     (list "bad_option_enum.frg" #rx"requires one of")
+    (list "target-wrong-solver.frg" #rx"target-wrong-solver.frg:8:[^\n]*option problem_type target requires the PMaxSAT4J solver, but option solver was SAT4J")
+    (list "field-too-large-for-solver.frg" #rx"field-too-large-for-solver.frg:8:[^\n]*Field queens of Board has arity 4, with 261 atoms \\(including integers\\) in this run. The solver supports arity 4 only up to 215 atoms in total")
+    (list "quant-over-set.frg" #rx"quant-over-set.frg:7:10.*Unsupported use of `set` in the declaration of X.*effectively existential")
+    (list "paren-application.frg" #rx"paren-application.frg:5:31.*use square brackets: p\\[x\\], not p\\(x\\)")
+    (list "override-empty-join.frg" #rx"override-empty-join.frg:11:[^\n]*Join always results in an empty relation.*Right argument of join \"\\(f \\+\\+ f\\)\"")
+    (list "bitwidth-overlap-count.frg" #rx"Upper bound too large for given bit width; Sig: Q, Upper-bound: 9, Max-int: 7. Try a larger bit width")
   ))
 
 
@@ -258,7 +284,9 @@
 
 (define (run-error-test test-name)
   (parameterize ([current-namespace (make-base-empty-namespace)]
-                 [current-directory here])
+                 [current-directory here]
+                 ; If the file being tested installs a handler, restore after that file is done.
+                 [uncaught-exception-handler (uncaught-exception-handler)])
     (let* ([root-module `(file ,(path->string (build-path here test-name)))])
       (dynamic-require root-module #f)
       (dynamic-require `(submod ,root-module execs) #f))))

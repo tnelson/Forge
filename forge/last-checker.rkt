@@ -10,7 +10,7 @@
   (prefix-in @ (only-in racket -> >= - > ->*))
   racket/list
   racket/match
-  (only-in racket/string string-join)
+  (only-in racket/string string-join string-trim)
   (except-in racket/set set)
   (only-in racket/contract define/contract or/c listof any))
 
@@ -26,7 +26,6 @@
 ; In the case of an expression, the output is an expression-type struct, which
 ; the language-specific checking might use to decide whether there is an error.
 (define (check-and-output ast-node to-handle checker-hash result [child-types #f])
-  ;(printf "check-and-output: ~a; ~a; ~a; ~a~n" ast-node to-handle result child-types)
   (begin
     (when (hash-has-key? checker-hash to-handle)
       ((hash-ref checker-hash to-handle) ast-node result child-types))
@@ -34,7 +33,6 @@
 
 ; Fail unless the run is in temporal mode (last-resort check to prevent use of
 ; temporal operators if temporal engine is not engaged)
-; TODO: are expressions to LHS and RHS of integer comparison not recurred on?
 (define/contract (check-temporal-mode run-or-state a-node)
   (@-> (or/c Run? State? Run-spec?) 
        node?
@@ -47,6 +45,16 @@
 
 ; Within this run, do the argument types fall inside the domain types?
 (define (check-helper-args run-or-state helper-type name args arg-types domain-types)    
+  ; These products are not necessarily unary. We'll deprimify if they are, but otherwise
+  ; the error may not be very pretty. *NOTE WELL*: if deprimify will be called on the 
+  ; success path in the future, it should be memoized. 
+  (define (deprimify-if-unary products)
+    (if (and (list? products)
+             (not (empty? products))
+             (list? (car products))
+             (equal? 1 (length (car products))))
+        (map list (deprimify run-or-state (map car products)))
+        products))
   (for-each
    ; Check that each potential type in argument K is contained in the type of parameter K.
    ; These types are represented as a union (list) of products (list).
@@ -54,46 +62,46 @@
    (lambda (type)
      (define arg-union-of-products (car type)) ; e.g., ( (A) (B) (C) )
      (define arg-position (cadr type))
-     ; These products are not necessarily unary. We'll deprimify if they are, but otherwise
-     ; the error may not be very pretty. 
-     (define deprimified-arg-union-of-products
-       (if (and (list? arg-union-of-products)
-                (not (empty? arg-union-of-products))
-                (list? (car arg-union-of-products))
-                (equal? 1 (length (car arg-union-of-products))))
-           (map list (deprimify run-or-state (map car arg-union-of-products)))
-           arg-union-of-products))
-     
      ; A bit early to do this, but make the code more clear
      (define domain-products (list-ref domain-types arg-position))
-     (define deprimified-domain-products
-       (if (and (list? domain-products)
-                (not (empty? domain-products))
-                (list? (car domain-products))
-                (equal? 1 (length (car domain-products))))
-           (map list (deprimify run-or-state (map car domain-products)))
-           domain-products))
      
-     ;(printf "Checking idx=~a~n deprim-type=~a~n deprim-domain=~a~n"
-     ;        arg-position deprimified-arg-union-of-products deprimified-domain-products)
      (for-each
       (lambda (a-product)
-        ; (printf "    Checking the product: ~a~n" a-product)
         
         (unless (member a-product domain-products)
           (raise-forge-error
            #:msg (format "Argument ~a of ~a given to ~a ~a is of incorrect type. Expected type in ~a, but argument was in type ~a." 
                          (add1 arg-position) (length args) helper-type name
-                         deprimified-domain-products
+                         (deprimify-if-unary domain-products)
                          ; Don't use a-product here because it is a single product only.
-                         deprimified-arg-union-of-products)
+                         (deprimify-if-unary arg-union-of-products))
            #:context (apply-record-arg (list-ref args arg-position)))))
       arg-union-of-products))
    arg-types))
 
+; Memoization for one top-level last-checker call. 
+; Keyed by quant env -> node -> result (by reference eq)
+(define current-check-memo (make-parameter #f))
+(define (check/memo node quantvars compute)
+  (define memo (current-check-memo))
+  (if memo
+      (hash-ref! (hash-ref! memo quantvars make-hasheq) node compute)
+      (parameterize ([current-check-memo (make-hasheq)])
+        (check/memo node quantvars compute))))
+
+(define (checkFormula run-or-state formula quantvars checker-hash)
+  (check/memo formula quantvars
+              (lambda () (checkFormula-uncached run-or-state formula quantvars checker-hash))))
+(define (checkExpression-mult run-or-state expr quantvars checker-hash)
+  (check/memo expr quantvars
+              (lambda () (checkExpression-mult-uncached run-or-state expr quantvars checker-hash))))
+(define (checkInt run-or-state expr quantvars checker-hash)
+  (check/memo expr quantvars
+              (lambda () (checkInt-uncached run-or-state expr quantvars checker-hash))))
+
 ; Recursive descent for last-minute consistency checking
 ; Catch potential issues not detected by AST construction + generate warnings
-(define/contract (checkFormula run-or-state formula quantvars checker-hash)
+(define/contract (checkFormula-uncached run-or-state formula quantvars checker-hash)
   (@-> (or/c Run? State? Run-spec?)
        (or/c node/formula? node/expr?)
        list?
@@ -164,7 +172,7 @@
                            ; CHECK: recur into subformula (with extended variable environment)
                            (checkFormula run-or-state subform new-quantvars checker-hash))))]
     [(node/formula/sealed info)
-     (checkFormula run-or-state info quantvars)]
+     (checkFormula run-or-state info quantvars checker-hash)]
     [else (error (format "no matching case in checkFormula for ~a" (deparse formula)))]))
 
 ; This should probably be called "decl->list"; it's really _de_-associfying since
@@ -173,6 +181,45 @@
 ; not pairs. 
 (define (assocify a-pair)  
   (list (car a-pair) (cdr a-pair)))
+
+; Issue a warning if a temporal operator's arguments can't vary over time (i.e., aren't `var`).
+; The search needs to exclude some cases, however: the implicit `always` wrapped around implicit constraints, 
+; and constants like (literal) true. Only the innermost temporal operator will throw such a warning. 
+(define warned-temporal-variance-locs (make-hash))
+(define (mentions-user-relation? args)
+  (for/or ([arg args])
+    (pair? (collect arg (lambda (n ctxt) (and (node/expr/relation? n)
+                                              (not (member (node/expr/relation-name n) '("Int" "succ")))))
+                    #:order 'pre-order))))
+(define (contains-temporal-operator? args)
+  (for/or ([arg args])
+    (pair? (collect arg (lambda (n ctxt)
+                          (or (node/expr/op-on-exprs/prime? n)
+                              (node/formula/op-on-formulas/always? n) (node/formula/op-on-formulas/eventually? n)
+                              (node/formula/op-on-formulas/until? n) (node/formula/op-on-formulas/releases? n)
+                              (node/formula/op-on-formulas/next_state? n) (node/formula/op-on-formulas/historically? n)
+                              (node/formula/op-on-formulas/once? n) (node/formula/op-on-formulas/prev_state? n)
+                              (node/formula/op-on-formulas/since? n) (node/formula/op-on-formulas/triggered? n)))
+                    #:order 'pre-order))))
+
+; For a binary temporal formula to be non-var, it suffices for the RHS alone to be non-var.
+(define (warn-if-no-temporal-variance run-or-state formula opname quantvars args checker-hash)
+  (define loc-key (or (nodeinfo-loc (node-info formula)) formula))
+  (define binary? (equal? (length args) 2))
+  (define judged (if binary? (list (second args)) args))
+  (unless (or (get-annotation (node-info formula) 'implicit-always)
+              (hash-ref warned-temporal-variance-locs loc-key #f)
+              (not (mentions-user-relation? judged))
+              (contains-temporal-operator? judged)
+              (get-temporal-variance run-or-state formula quantvars judged checker-hash))
+    (hash-set! warned-temporal-variance-locs loc-key #t)
+    (raise-forge-warning
+     #:msg (if binary?
+               (format "Temporal operator `~a` has a right-hand side that can never change over time, so its left-hand side has no effect: ~a."
+                       opname (string-trim (deparse (second args))))
+               (format "Temporal operator `~a` encloses a formula that can never change over time: ~a."
+                       opname (string-trim (deparse (first args)))))
+     #:context formula)))
 
 ; This function isn't technically needed at the moment: every branch just recurs
 ; However, keeping the structure here for easy addition of new checks
@@ -195,62 +242,72 @@
      (check-and-output formula
                        node/formula/op-on-formulas/always
                        checker-hash
-                       (for-each (lambda (x) (checkFormula run-or-state x quantvars checker-hash)) args))]
+                       (for-each (lambda (x) (checkFormula run-or-state x quantvars checker-hash)) args))
+     (warn-if-no-temporal-variance run-or-state formula 'always quantvars args checker-hash)]
     [(? node/formula/op-on-formulas/eventually?)
      (check-temporal-mode run-or-state formula)
      (check-and-output formula
                        node/formula/op-on-formulas/eventually
                        checker-hash
-                       (for-each (lambda (x) (checkFormula run-or-state x quantvars checker-hash)) args))]
+                       (for-each (lambda (x) (checkFormula run-or-state x quantvars checker-hash)) args))
+     (warn-if-no-temporal-variance run-or-state formula 'eventually quantvars args checker-hash)]
     [(? node/formula/op-on-formulas/until?)
      (check-temporal-mode run-or-state formula)
      (check-and-output formula
                        node/formula/op-on-formulas/until
                        checker-hash
-                       (for-each (lambda (x) (checkFormula run-or-state x quantvars checker-hash)) args))]
+                       (for-each (lambda (x) (checkFormula run-or-state x quantvars checker-hash)) args))
+     (warn-if-no-temporal-variance run-or-state formula 'until quantvars args checker-hash)]
     [(? node/formula/op-on-formulas/releases?)
      (check-temporal-mode run-or-state formula)
      (check-and-output formula
                        node/formula/op-on-formulas/releases
                        checker-hash
-                       (for-each (lambda (x) (checkFormula run-or-state x quantvars checker-hash)) args))]
+                       (for-each (lambda (x) (checkFormula run-or-state x quantvars checker-hash)) args))
+     (warn-if-no-temporal-variance run-or-state formula 'releases quantvars args checker-hash)]
     [(? node/formula/op-on-formulas/next_state?)
      (check-temporal-mode run-or-state formula)
      (check-and-output formula
                        node/formula/op-on-formulas/next_state
                        checker-hash
-                       (for-each (lambda (x) (checkFormula run-or-state x quantvars checker-hash)) args))]
+                       (for-each (lambda (x) (checkFormula run-or-state x quantvars checker-hash)) args))
+     (warn-if-no-temporal-variance run-or-state formula 'next_state quantvars args checker-hash)]
     
     [(? node/formula/op-on-formulas/historically?)
      (check-temporal-mode run-or-state formula)
      (check-and-output formula
                        node/formula/op-on-formulas/historically
                        checker-hash
-                       (for-each (lambda (x) (checkFormula run-or-state x quantvars checker-hash)) args))]
+                       (for-each (lambda (x) (checkFormula run-or-state x quantvars checker-hash)) args))
+     (warn-if-no-temporal-variance run-or-state formula 'historically quantvars args checker-hash)]
     [(? node/formula/op-on-formulas/once?)
      (check-temporal-mode run-or-state formula)
      (check-and-output formula
                        node/formula/op-on-formulas/once
                        checker-hash
-                       (for-each (lambda (x) (checkFormula run-or-state x quantvars checker-hash)) args))]
+                       (for-each (lambda (x) (checkFormula run-or-state x quantvars checker-hash)) args))
+     (warn-if-no-temporal-variance run-or-state formula 'once quantvars args checker-hash)]
     [(? node/formula/op-on-formulas/prev_state?)
      (check-temporal-mode run-or-state formula)
      (check-and-output formula
                        node/formula/op-on-formulas/prev_state
                        checker-hash
-                       (for-each (lambda (x) (checkFormula run-or-state x quantvars checker-hash)) args))]
+                       (for-each (lambda (x) (checkFormula run-or-state x quantvars checker-hash)) args))
+     (warn-if-no-temporal-variance run-or-state formula 'prev_state quantvars args checker-hash)]
     [(? node/formula/op-on-formulas/since?)
      (check-temporal-mode run-or-state formula)
      (check-and-output formula
                        node/formula/op-on-formulas/since
                        checker-hash
-                       (for-each (lambda (x) (checkFormula run-or-state x quantvars checker-hash)) args))]
+                       (for-each (lambda (x) (checkFormula run-or-state x quantvars checker-hash)) args))
+     (warn-if-no-temporal-variance run-or-state formula 'since quantvars args checker-hash)]
     [(? node/formula/op-on-formulas/triggered?)
      (check-temporal-mode run-or-state formula)
      (check-and-output formula
                        node/formula/op-on-formulas/triggered
                        checker-hash
-                       (for-each (lambda (x) (checkFormula run-or-state x quantvars checker-hash)) args))]
+                       (for-each (lambda (x) (checkFormula run-or-state x quantvars checker-hash)) args))
+     (warn-if-no-temporal-variance run-or-state formula 'triggered quantvars args checker-hash)]
     
     ; AND 
      [(? node/formula/op-on-formulas/&&?)
@@ -279,7 +336,6 @@
      (check-and-output formula
                        node/formula/op-on-exprs/in
                        checker-hash
-                       ;(for-each (lambda (x) (expression-type-type (checkExpression run-or-state x quantvars checker-hash))) args)
                        (void)
                        child-types
                        )]
@@ -358,13 +414,10 @@
 ; wrap around checkExpression-mult to provide check for multiplicity, 
 ; while throwing the multiplicity away in output; DO NOT CALL THIS AS PASSTHROUGH!
 (define (checkExpression run-or-state expr quantvars checker-hash)
-  ;(printf "checkExpression for: ~a~n" expr)
   (match expr 
     ; extra work done on int - adding 1 to a var
     [(? node/int?) (expression-type (list (list 'Int)) 'one #f (list 'Int))]
     [(? integer?) (expression-type (list (list 'Int)) 'one #f (list 'Int))]
-    ; [_ (let ([output (checkExpression-mult run-or-state expr quantvars checker-hash)])
-    ;      (expression-type-type output))]))
     [_ (checkExpression-mult run-or-state expr quantvars checker-hash)]))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -383,7 +436,7 @@
 ; For expressions, this descent does two things:
 ;   - collects possible typings of expressions
 ;   - throws syntax errors as needed (using typing info from children)
-(define/contract (checkExpression-mult run-or-state expr quantvars checker-hash)
+(define/contract (checkExpression-mult-uncached run-or-state expr quantvars checker-hash)
   (@-> (or/c Run? State? Run-spec?)
        node/expr?
        list?
@@ -435,11 +488,12 @@
       
       (define output-type (expression-type-type (checkExpression run-or-state expanded quantvars checker-hash)))
       (define codomain-type (expression-type-type (checkExpression run-or-state (mexpr-expr codomain) quantvars checker-hash)))
-      (if (not (member (car output-type) codomain-type))
+      ; Since types are upper bounds, reject a body disjoint from the declared type.
+      (when (and (pair? output-type)
+                 (not (ormap (lambda (product) (member product codomain-type)) output-type)))
           (raise-forge-error
           #:msg (format "The output of function ~a is of incorrect type. Got ~a, expected in ~a" name output-type codomain-type)
-          #:context expanded)
-          (void))
+          #:context expanded))
        (checkExpression-mult run-or-state expanded quantvars checker-hash)]
     
     [(node/expr/ite info arity a b c)
@@ -484,7 +538,7 @@
                               (if (equal? type 'none) 'lone 'set)
                               ; If any of the sigs are "var", then univ and iden may vary.
                               (if (and (member type '(univ iden))
-                                       (not (empty? (andmap (lambda (s) (node/expr/relation-is-variable s)) (get-sigs run-or-state)))))
+                                       (ormap (lambda (s) (node/expr/relation-is-variable s)) (get-sigs run-or-state)))
                                   #t #f) 
                               (let ([prims (primify run-or-state 'univ)])
                               (cond [(equal? arity 1) (get-top-levels (map list prims) run-or-state)]
@@ -496,8 +550,7 @@
      (checkExpressionOp run-or-state expr quantvars (node/expr/op-children op) checker-hash)]
  
     ; quantifier variable
-    [(node/expr/quantifier-var info arity sym name)
-     ;(printf "quantifier-var case. expr: ~a; quantvars: ~a~n" expr quantvars)z
+    [(node/expr/quantifier-var info arity sym name mult)
      (check-and-output expr
                        node/expr/quantifier-var
                        checker-hash
@@ -592,7 +645,6 @@
                              #:context context)]))
 
 (define (join-multiplicity args child-values join-result context)
-  ;(printf "join-multiplicity: ~a; child-values: ~a~n" context child-values)
   ;; TODO: very coarse
   (cond
     ; Do not try to infer anything beyond "set" if the LHS is not a singleton. This is a
@@ -642,7 +694,7 @@
                                (expression-type-temporal-variance expression)
                                (expression-type-top-level-types expression)))
          (raise-forge-error
-          #:msg (format "Prime operator used in non-temporal context")
+          #:msg (format "Prime operator encloses an expression that can never change over time: ~a." (string-trim (deparse (first args))))
           #:context expr)))]
 
     ; UNION
@@ -863,7 +915,7 @@
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 ; Walk any integer-expressions, seeking bad literal values etc.
-(define/contract (checkInt run-or-state expr quantvars checker-hash)
+(define/contract (checkInt-uncached run-or-state expr quantvars checker-hash)
   (@-> (or/c Run? State? Run-spec?)
        node/int?
        list?
@@ -927,7 +979,6 @@
 
 (module+ test
   (require rackunit)
-  ;(printf "Testing last-checker~n")
   (check-equal?
    (list->set (check-join '( ((n1 a) (n2 b) (n2 c) (n3 c) (n4 d))
                              ((a x) (k x) (c y) (c z) (e k))

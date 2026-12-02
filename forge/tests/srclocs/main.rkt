@@ -123,11 +123,11 @@
 (check-true (node? Providence))
 (check-true (node? reachableFromProvidence)) ; Providence.^(edges1+edges2)
 
-(define usePvd (first (node/expr/op-children reachableFromProvidence)))
+(define usePvd (first (node/expr/op-children (node/expr/fun-spacer-expanded reachableFromProvidence))))
 (check-true (node? usePvd))
 (define useEdges1 (first (node/expr/op-children
                           (first (node/expr/op-children
-                                  (second (node/expr/op-children reachableFromProvidence)))))))
+                                  (second (node/expr/op-children (node/expr/fun-spacer-expanded reachableFromProvidence))))))))
 (check-true (node? useEdges1))
 
 
