@@ -18,4 +18,18 @@ test expect {
           exactly 1 oneevent_init, exactly 2 strand, 3 Int
       for {next is linear}
       is sat
+
+    -- Names are public, so a can name b
+    honest_run_names_in_clear: {
+        wellformed
+        exec_hello_init
+        exec_hello_resp
+        hello_init.agent = hello_init.hello_init_a
+        hello_resp.agent = hello_resp.hello_resp_b
+        hello_init.hello_init_a != hello_init.hello_init_b
+        no (hello_init.agent + hello_resp.agent) & Attacker
+    } for exactly 4 Timeslot, exactly 1 KeyPairs, 3 name, 2 text, 3 skey, 0 akey, 3 Ciphertext, 12 mesg,
+          exactly 1 hello_init, exactly 1 hello_resp, 0 oneevent_init, exactly 3 strand, 3 Int
+      for {next is linear}
+      is sat
 }

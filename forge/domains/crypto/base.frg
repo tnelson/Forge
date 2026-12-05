@@ -107,8 +107,8 @@ fun baseKnown[a: name]: set mesg {
     -- name knows long-term keys they are party to    
     {d : skey | some a2 : name - a | d in getLTK[a, a2] + getLTK[a2, a] }
     +
-    -- names know their own names
-    a
+    -- names know their own names, and indeed every name
+    a + name
 }
 
 /** This (large) predicate contains the vast majority of domain axioms */
