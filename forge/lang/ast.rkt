@@ -489,9 +489,13 @@
 (define-syntax-rule (define-op/combine id)
   (define-node-op id node/expr/op get-first #:same-arity? #t #:type node/expr?))
 
-(define-op/combine +)
+; Union and intersection of a single expression ---> that expression 
+(define-syntax-rule (define-op/combine/unary id)
+  (define-node-op id node/expr/op get-first #:same-arity? #t #:min-length 1 #:lift #f #:type node/expr? #:elim-unary? #t))
+
+(define-op/combine/unary +)
 (define-op/combine -)
-(define-op/combine &)
+(define-op/combine/unary &)
 
 (define-syntax-rule (define-op/cross id)
   (define-node-op id node/expr/op @+ #:type node/expr?))

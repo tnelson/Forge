@@ -169,6 +169,8 @@
     #:description "Trace definition"
     (pattern ((~literal trace)
               events:eventClass ...)
+             ; A role's trace must have at least one event. 
+             #:fail-when (null? (syntax->list #'(events ...))) "a role's trace must have at least one event"
              #:attr tostruct (ast-trace (attribute events.tostruct))))
 
   (struct ast-event (origstx type contents) #:transparent)
