@@ -16,3 +16,15 @@
     (vars (a b name) (n text))
     (trace (recv (cat a b n))
            (send (enc n (ltk a b))))))
+
+; a nonce signed by a
+(defprotocol sig basic
+  (defrole resp
+    (vars (a name) (n text))
+    (trace (recv (enc n (privk a)))
+           (send n))))
+
+(defskeleton sig
+  (vars (a name) (n text))
+  (defstrand resp 2 (a a) (n n))
+  (non-orig (privk a)))

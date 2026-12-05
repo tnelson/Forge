@@ -121,6 +121,9 @@ pred wellformed {
 
   -- someone cannot send a message to themselves
   all m: Timeslot | m.sender not in m.receiver
+  -- likewise, no agent can send messages between two of its strands 
+  -- (this prevents cyclic knowledge justifications; the microticks only handle decryption)
+  all m: Timeslot | m.sender.agent != m.receiver.agent
 
   -- workspace: workaround to avoid cyclic justification within just deconstructions
   -- AGENT -> TICK -> MICRO-TICK LEARNED_SUBTERM

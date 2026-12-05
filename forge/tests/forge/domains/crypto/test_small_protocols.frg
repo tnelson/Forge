@@ -32,4 +32,19 @@ test expect {
           exactly 1 hello_init, exactly 1 hello_resp, 0 oneevent_init, exactly 3 strand, 3 Int
       for {next is linear}
       is sat
+
+    -- If only the agent a holds privk(a) and no role signs anything, no responder can receive a's signature
+    -- This is regression test for attackers being able to self-justify knowledge by sending between 2 
+    -- of their own strands. 
+    no_forged_signature: {
+        wellformed
+        exec_sig_resp
+        constrain_skeleton_sig_0
+        some r: sig_resp | r.agent != Attacker and r.sig_resp_a != Attacker
+                           and r.sig_resp_a = skeleton_sig_0.skeleton_sig_0_a
+    } for exactly 4 Timeslot, exactly 1 KeyPairs, 3 name, 1 text, 0 skey, 6 akey, 3 PrivateKey, 3 PublicKey,
+          1 Ciphertext, 12 mesg,
+          exactly 2 sig_resp, 0 hello_init, 0 hello_resp, 0 oneevent_init, exactly 3 strand, 3 Int
+      for {next is linear}
+      is unsat
 }
