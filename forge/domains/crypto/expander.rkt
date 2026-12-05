@@ -251,6 +251,7 @@
   (syntax-parse stx
     [(roleforge pname:id role:defroleClass)
      (let ([rolestruct (attribute role.tostruct)])       
+       (check-role-sorts! #'pname rolestruct)
        (with-syntax ([rolesig (format-id #'pname "~a_~a" #'pname #'role.rname)])
          #`(begin
              ; subsig for agents having this role
@@ -375,7 +376,6 @@
              (join #,this-strand-or-skeleton #,(id-converter pname strand-role-or-skeleton-idx (second pr)))))]
        ['vark
         ; Variable reference; just resolve it. As in invk case, trust Forge's validation to catch issues
-        ; TODO: ideally, we would do a separate validation pass and give a clean error message
         #`(join #,this-strand-or-skeleton #,(id-converter pname strand-role-or-skeleton-idx owner-or-pair))])]
     [(ast-enc subterms k)
      ; Manufacture a fresh variable id
@@ -385,6 +385,84 @@
     [(ast-cat subterms)
      (error (format "unexpected cat in datum-sat->expr: ~a" t))]))
   
+; variable name -> declared sort
+(define-for-syntax (var-sorts vars)
+  (for/hash ([d (ast-vars-assoc-decls vars)])
+    (values (syntax->datum (first d)) (syntax->datum (second d)))))
+
+; Role variable sorts by (protocol role), for checking skeleton maplets
+(define-for-syntax role-var-sorts (make-hash))
+
+; Sorts that are disjoint from one another 
+(define-for-syntax base-sorts '(text name skey akey))
+
+; The terms of a non-orig or uniq-orig declaration
+(define-for-syntax (decl-terms d)
+  (match d [(ast-non-orig ts) ts] [(ast-uniq-orig ts) ts]))
+
+; Errors on a key term that can't denote a key. Returns the term's sort or #f. 
+(define-for-syntax (term-sort! who where sorts t)
+  (define (sort-of id) (hash-ref sorts (syntax->datum id) #f))
+  (define (needs-name! id form)
+    (define sort (sort-of id))
+    (when (member sort '(text skey akey))
+      (raise-syntax-error who (format "variable ~a has sort ~a but ~a needs a name variable, in ~a"
+                                      (syntax->datum id) sort form where)
+                          id)))
+  (define (needs-key! id)
+    (define sort (sort-of id))
+    (when (member sort '(text name))
+      (raise-syntax-error who (format "variable ~a has sort ~a but is used as an encryption key in ~a; only key-sorted variables (skey, akey) are supported there"
+                                      (syntax->datum id) sort where)
+                          id))
+    sort)
+  (let check ([t t])
+    (match t
+      [(ast-text id) (sort-of id)]
+      [(ast-enc subterms k)
+       (for-each check subterms)
+       (match k [(ast-key var 'vark) (needs-key! var)] [_ (check k)])
+       'mesg]
+      [(ast-key v (and kind (or 'privk 'pubk 'ltk)))
+       (define ids (if (eq? kind 'ltk) (syntax->list v) (list v)))
+       (define form (format "~a" (cons kind (map syntax->datum ids))))
+       (for ([id ids]) (needs-name! id form))
+       (if (eq? kind 'ltk) 'skey 'akey)]
+      [(ast-key var 'invk) (needs-key! var)]
+      [(ast-key var 'vark) (sort-of var)]
+      [_ #f])))
+
+; Checks one role and records its variable sorts for skeletons. 
+(define-for-syntax (check-role-sorts! pname role)
+  (define sorts (var-sorts (ast-role-vars role)))
+  (define rname (syntax->datum (ast-role-rname role)))
+  (define where (format "role ~a" rname))
+  (hash-set! role-var-sorts (list (syntax->datum pname) rname) sorts)
+  (for* ([terms (append (map ast-event-contents (ast-trace-events (ast-role-trace role)))
+                        (map decl-terms (ast-role-declarations role)))]
+         [t terms])
+    (term-sort! 'defprotocol where sorts t)))
+
+; Check sorts for a skeleton. A maplet that binds a role variable to a term of another disjoint sort is 
+; unsatisfiable (pre-emptively detect that noisily here).
+(define-for-syntax (check-skeleton-sorts! pname vars strands decls)
+  (define sorts (var-sorts vars))
+  (define where (format "the skeleton for ~a" (syntax->datum pname)))
+  (for* ([d decls] #:when d [t (decl-terms d)])
+    (term-sort! 'defskeleton where sorts t))
+  (for ([sa strands])
+    (define role (syntax->datum (ast-strand-role sa)))
+    (define role-sorts (hash-ref role-var-sorts (list (syntax->datum pname) role) (hash)))
+    (for ([mlt (ast-strand-maplets sa)])
+      (define var (ast-maplet-var mlt))
+      (define var-sort (hash-ref role-sorts (syntax->datum var) #f))
+      (define value-sort (term-sort! 'defskeleton where sorts (ast-maplet-value mlt)))
+      (when (and (member var-sort base-sorts) (member value-sort base-sorts) (not (equal? var-sort value-sort)))
+        (raise-syntax-error 'defskeleton
+                            (format "role ~a's variable ~a has sort ~a but is mapped to a term of sort ~a, in the skeleton for ~a"
+                                    role (syntax->datum var) var-sort value-sort (syntax->datum pname))
+                            var)))))
+
 (define-for-syntax (build-role-predicate-body pname rname rolesig a-trace role-decls vars)  
   ; E.g., ((t0 . (rel Timeslot)) (t1 . (join t0 (^ next)) 
   (let ([msg-var-decls
@@ -479,6 +557,8 @@
                        (~optional listeners:listenerClass)
                        (~optional non-orig:nonOrigClass) (~optional uniq-orig:uniqOrigClass) (~optional comment:commentClass))
                      (let ([idx (unbox-and-increment skeleton-index)])
+                       (check-skeleton-sorts! #'pname (attribute vars.tostruct) (attribute strands.tostruct)
+                                              (list (attribute non-orig.tostruct) (attribute uniq-orig.tostruct)))
                        (with-syntax ([skelesig (format-id #'pname "skeleton_~a_~a" #'pname idx)])                         
                        (quasisyntax/loc stx
                          (begin                           
