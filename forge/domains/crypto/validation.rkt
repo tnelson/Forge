@@ -20,10 +20,6 @@
 ; Sorts that are disjoint from one another 
 (define base-sorts '(text name skey akey))
 
-; The terms of a non-orig or uniq-orig declaration
-(define (decl-terms d)
-  (match d [(ast-non-orig ts) ts] [(ast-uniq-orig ts) ts]))
-
 ; Errors on a key term that can't denote a key. Returns the term's sort or #f. 
 (define (term-sort! who where sorts t)
   (define (sort-of id) (hash-ref sorts (syntax->datum id) #f))

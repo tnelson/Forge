@@ -14,7 +14,8 @@
          (struct-out ast-non-orig)
          (struct-out ast-uniq-orig)
          (struct-out ast-maplet)
-         (struct-out ast-strand))
+         (struct-out ast-strand)
+         decl-terms)
 
 (struct ast-text (value) #:transparent)
 (struct ast-key (value wrap) #:transparent)
@@ -29,3 +30,7 @@
 (struct ast-uniq-orig (data) #:transparent)
 (struct ast-maplet (var value) #:transparent)
 (struct ast-strand (role height maplets) #:transparent)
+
+; The terms of a non-orig or uniq-orig declaration
+(define (decl-terms d)
+  (if (ast-non-orig? d) (ast-non-orig-data d) (ast-uniq-orig-data d)))
