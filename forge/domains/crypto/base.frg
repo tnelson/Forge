@@ -163,9 +163,7 @@ pred wellformed {
 
     -- This base-case is handled in the workspace now, hence commented out:
     --   They received a message directly containing d (may be a ciphertext)
-    { --{some m: Message | {d in m.data and t = m.sendTime and m.receiver.agent = a}}
-    --or
-    
+    {
     -- deconstruct encrypted term 
     -- constrain time to reception to avoid cyclic justification of knowledge. e.g.,
     --    "I know enc(other-agent's-private-key, pubk(me)) [from below via construct]"
@@ -233,17 +231,6 @@ pred wellformed {
 
   -- The Attacker agent is represented by the attacker strand
   AttackerStrand.agent = Attacker
-
-/*
-  -- If one agent has a key, it is different from any other agent's key
-  all a1, a2: name | { 
-    (some KeyPairs.owners.a1 and a1 != a2) implies 
-      (KeyPairs.owners.a1 != KeyPairs.owners.a2)
-  }
-
-  -- private key ownership is unique 
-  all p: PrivateKey | one p.(KeyPairs.owners) 
-*/
 
   -- generation only of text and keys, not complex terms
   --  furthermore, only generate if unknown
@@ -314,14 +301,3 @@ pred strand_agent_learns[learner: strand, s: strand, d: mesg] {
     supers + 
     supers.^(plaintext & (openable -> mesg))
 }*/
-
-/*
--- This is the example of where narrowing would be useful; it currently causes
--- an error in last-checker (necessarily empty join on a side of an ITE that isn't
--- really used).  January 2024
-run {
-  some pub: PublicKey | {
-      some getInv[pub]
-  }
-}
-*/
