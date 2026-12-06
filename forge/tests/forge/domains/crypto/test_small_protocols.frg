@@ -47,4 +47,45 @@ test expect {
           exactly 2 sig_resp, 0 hello_init, 0 hello_resp, 0 oneevent_init, exactly 3 strand, 3 Int
       for {next is linear}
       is unsat
+
+    -- a->b with fresh n; attacker faithfully passes; b->a response.
+    reflection_with_uniq_orig: {
+        wellformed
+        exec_chal_init
+        exec_chal_resp
+        constrain_skeleton_chal_1
+        chal_init.agent = chal_init.chal_init_a
+        chal_init.chal_init_b != chal_init.chal_init_a
+        no (chal_init.chal_init_a + chal_init.chal_init_b) & Attacker
+        chal_resp.agent = chal_init.agent
+    } for exactly 4 Timeslot, exactly 1 KeyPairs, 3 name, 1 text, 3 skey, 0 akey, 1 Ciphertext, 8 mesg,
+          exactly 1 chal_init, exactly 1 chal_resp, 0 sig_resp, 0 hello_init, 0 hello_resp, 0 oneevent_init,
+          exactly 3 strand, 3 Int
+      for {next is linear}
+      is sat
+
+    -- the attacker guesses k at the first timeslot and decrypts what it receives there
+    guessed_key_at_first_timeslot: {
+        wellformed
+        exec_guess_init
+        guess_init.agent != Attacker
+        guess_init.guess_init_a = Attacker
+        no KeyPairs.ltks.(guess_init.guess_init_k)
+        guess_init.guess_init_s not in Attacker.generated_times.Timeslot
+        guess_init.guess_init_s in Attacker.learned_times.Timeslot
+    } for exactly 2 Timeslot, exactly 1 KeyPairs, 2 name, 1 text, 1 skey, 0 akey, 1 Ciphertext, 6 mesg,
+          exactly 1 guess_init, 0 selfkey_init, 0 oneevent_init, 0 hello_init, 0 hello_resp, 0 sig_resp, 0 chal_init, 0 chal_resp, exactly 2 strand, 3 Int
+      for {next is linear}
+      is sat
+
+    -- an agent knows the long-term key it shares with itself
+    self_ltk_known: {
+        wellformed
+        exec_selfkey_init
+        selfkey_init.agent = selfkey_init.selfkey_init_a
+        selfkey_init.agent != Attacker
+    } for exactly 1 Timeslot, exactly 1 KeyPairs, 2 name, 1 text, 1 skey, 0 akey, 1 Ciphertext, 6 mesg,
+          exactly 1 selfkey_init, 0 guess_init, 0 oneevent_init, 0 hello_init, 0 hello_resp, 0 sig_resp, 0 chal_init, 0 chal_resp, exactly 2 strand, 3 Int
+      for {next is linear}
+      is sat
 }

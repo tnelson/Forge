@@ -104,8 +104,8 @@ fun baseKnown[a: name]: set mesg {
     -- name knows the private keys it owns
     (KeyPairs.owners).a
     +
-    -- name knows long-term keys they are party to    
-    {d : skey | some a2 : name - a | d in getLTK[a, a2] + getLTK[a2, a] }
+    -- name knows long-term keys they are party to (this includes any self-self key, if one exists)
+    {d : skey | some a2 : name | d in getLTK[a, a2] + getLTK[a2, a] }
     +
     -- names know their own names, and indeed every name
     a + name
@@ -140,11 +140,18 @@ pred wellformed {
     --   Note: the baseKnown function includes an agent's private key, otherwise "prior
     --   knowledge" is empty (even of their private key!)
     { 
-      --d not in ((a.workspace)[t])[Timeslot - microt.^next] and -- first time appearing
-      {some superterm : Ciphertext | {      
-      d in superterm.plaintext and     
-      superterm in (a.learned_times).(Timeslot - t.*next) + workspace[t][Timeslot - microt.*next] + baseKnown[a] and
-      getInv[superterm.encryptionKey] in (a.learned_times).(Timeslot - t.*next) + workspace[t][Timeslot - microt.*next] + baseKnown[a]
+      {some superterm : Ciphertext | { 
+      -- the encrypted term contains d     
+      d in superterm.plaintext and    
+      -- the encrypted term is known or derived in this moment
+      superterm in (a.learned_times).(Timeslot - t.*next) +
+                   workspace[t][Timeslot - microt.*next] + 
+                   baseKnown[a] and
+      -- the key can be known or derived in this moment (or is generated in this moment)
+      getInv[superterm.encryptionKey] in (a.learned_times).(Timeslot - t.*next) + 
+                                         workspace[t][Timeslot - microt.*next] +
+                                         baseKnown[a] + 
+                                         (a.generated_times).t
     }}}
   }
  
@@ -213,6 +220,9 @@ pred wellformed {
     (some KeyPairs.owners.a1 and a1 != a2) implies 
       (KeyPairs.owners.a1 != KeyPairs.owners.a2)
   }
+
+  -- a name has at most one private key
+  all a: name | lone KeyPairs.owners.a
 
 
   -- at most one long-term key per (ordered) pair of names

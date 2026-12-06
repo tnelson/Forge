@@ -29,7 +29,9 @@
                               string-join
                               or/c define/contract listof [-> -->]) 
                      racket/match
-                     racket/syntax))
+                     racket/syntax
+                     "ast.rkt"
+                     "validation.rkt"))
 
 ; Phase 0 (normal execution) dependendies
 (require syntax/parse syntax/parse/define)
@@ -61,13 +63,11 @@
   ; (cat t1 ...) // list constructor (may be implicit, as in enc below)
   ; (enc t1 ...) // ciphertext constructor
   
-  (struct ast-text (value) #:transparent)
   (define-syntax-class textClass
     #:description "ground text value or variable (may be of any context-dependent sort)"
     (pattern x:id
              #:attr tostruct (ast-text #'x)))
 
-  (struct ast-key (value wrap) #:transparent)
   (define-syntax-class keyClass
     #:description "public, private, long-term key, or an inverse key"
     (pattern ((~literal privk) x:id)
@@ -84,7 +84,6 @@
     (pattern x:id
              #:attr tostruct (ast-key #'x 'vark)))
             
-  (struct ast-enc (values key) #:transparent)
   (define-syntax-class encClass
     #:description "encryption term"    
     (pattern ((~literal enc)
@@ -92,7 +91,6 @@
               key:keyClass)
              #:attr tostruct (ast-enc (de-cat (attribute vals.tostruct)) (attribute key.tostruct))))
 
-  (struct ast-cat (values) #:transparent)
   (define-syntax-class catClass
     #:description "explicit concatenation"
     (pattern ((~literal cat) ds:termClass ...)
@@ -135,7 +133,6 @@
   ;    (trace (send (enc n1 a (pubk b)))
   ;           (recv (enc n1 n2 (pubk a)))
   ;           (send (enc n2 (pubk b)))))
-  (struct ast-role (rname vars trace declarations) #:transparent)
   (define-syntax-class defroleClass
     #:description "Role definition"
     (pattern ((~literal defrole)
@@ -151,7 +148,6 @@
   (define-syntax-class varsGrouping
     #:description "Variable declaration"
     (pattern (var-or-type:id ...)))
-  (struct ast-vars (assoc-decls) #:transparent)
   (define-syntax-class varsClass
     (pattern ((~literal vars)
               decls:varsGrouping ...)
@@ -164,7 +160,6 @@
 ;    (trace (send (enc n1 a (pubk b)))
 ;           (recv (enc n1 n2 (pubk a)))
 ;           (send (enc n2 (pubk b)))))    
-  (struct ast-trace (events) #:transparent)  
   (define-syntax-class traceClass
     #:description "Trace definition"
     (pattern ((~literal trace)
@@ -173,7 +168,6 @@
              #:fail-when (null? (syntax->list #'(events ...))) "a role's trace must have at least one event"
              #:attr tostruct (ast-trace (attribute events.tostruct))))
 
-  (struct ast-event (origstx type contents) #:transparent)
   (define-syntax-class eventClass
     #:description "Event definition"
     (pattern ((~literal send) vals:termClass ...)             
@@ -182,14 +176,12 @@
              #:attr tostruct (ast-event #'this-syntax 'recv (de-cat (attribute vals.tostruct)))))
  
 
-  (struct ast-listener (values) #:transparent)
   (define-syntax-class listenerClass
     #:description "listener strand declaration"
     (pattern ((~literal deflistener) x:id ...)
              #:attr tostruct (ast-listener (syntax->list #'(x ...)))))
   
   ;  (non-orig (privk a) (privk b))
-  (struct ast-non-orig (data) #:transparent)
   (define-syntax-class nonOrigClass
     #:description "non-origination declaration"
     (pattern ((~literal non-orig)
@@ -197,7 +189,6 @@
              #:attr tostruct (ast-non-orig (attribute data.tostruct))))
   
   ;  (uniq-orig n2)
-  (struct ast-uniq-orig (data) #:transparent)
   (define-syntax-class uniqOrigClass
     #:description "unique-origination declaration"
     (pattern ((~literal uniq-orig)
@@ -214,7 +205,6 @@
   ; (a1 a2)
   ; Name is from CPSA docs. Bind a strand's variable name to a term
   ;   constructed from variables of the skeleton.
-  (struct ast-maplet (var value) #:transparent)
   (define-syntax-class mapletClass
     #:description "maplet"
     (pattern (var:id value:termClass)
@@ -226,7 +216,6 @@
     (pattern ((~literal comment) comment:string)))
     
   ;  (defstrand resp 3 (a a) (b b) (n2 n2))
-  (struct ast-strand (role height maplets) #:transparent)  
   (define-syntax-class strandClass
     #:description "strand definition"
     (pattern ((~literal defstrand)
@@ -252,6 +241,7 @@
     [(roleforge pname:id role:defroleClass)
      (let ([rolestruct (attribute role.tostruct)])       
        (check-role-sorts! #'pname rolestruct)
+       (check-role-declarations! #'pname rolestruct)
        (with-syntax ([rolesig (format-id #'pname "~a_~a" #'pname #'role.rname)])
          #`(begin
              ; subsig for agents having this role
@@ -385,84 +375,6 @@
     [(ast-cat subterms)
      (error (format "unexpected cat in datum-sat->expr: ~a" t))]))
   
-; variable name -> declared sort
-(define-for-syntax (var-sorts vars)
-  (for/hash ([d (ast-vars-assoc-decls vars)])
-    (values (syntax->datum (first d)) (syntax->datum (second d)))))
-
-; Role variable sorts by (protocol role), for checking skeleton maplets
-(define-for-syntax role-var-sorts (make-hash))
-
-; Sorts that are disjoint from one another 
-(define-for-syntax base-sorts '(text name skey akey))
-
-; The terms of a non-orig or uniq-orig declaration
-(define-for-syntax (decl-terms d)
-  (match d [(ast-non-orig ts) ts] [(ast-uniq-orig ts) ts]))
-
-; Errors on a key term that can't denote a key. Returns the term's sort or #f. 
-(define-for-syntax (term-sort! who where sorts t)
-  (define (sort-of id) (hash-ref sorts (syntax->datum id) #f))
-  (define (needs-name! id form)
-    (define sort (sort-of id))
-    (when (member sort '(text skey akey))
-      (raise-syntax-error who (format "variable ~a has sort ~a but ~a needs a name variable, in ~a"
-                                      (syntax->datum id) sort form where)
-                          id)))
-  (define (needs-key! id)
-    (define sort (sort-of id))
-    (when (member sort '(text name))
-      (raise-syntax-error who (format "variable ~a has sort ~a but is used as an encryption key in ~a; only key-sorted variables (skey, akey) are supported there"
-                                      (syntax->datum id) sort where)
-                          id))
-    sort)
-  (let check ([t t])
-    (match t
-      [(ast-text id) (sort-of id)]
-      [(ast-enc subterms k)
-       (for-each check subterms)
-       (match k [(ast-key var 'vark) (needs-key! var)] [_ (check k)])
-       'mesg]
-      [(ast-key v (and kind (or 'privk 'pubk 'ltk)))
-       (define ids (if (eq? kind 'ltk) (syntax->list v) (list v)))
-       (define form (format "~a" (cons kind (map syntax->datum ids))))
-       (for ([id ids]) (needs-name! id form))
-       (if (eq? kind 'ltk) 'skey 'akey)]
-      [(ast-key var 'invk) (needs-key! var)]
-      [(ast-key var 'vark) (sort-of var)]
-      [_ #f])))
-
-; Checks one role and records its variable sorts for skeletons. 
-(define-for-syntax (check-role-sorts! pname role)
-  (define sorts (var-sorts (ast-role-vars role)))
-  (define rname (syntax->datum (ast-role-rname role)))
-  (define where (format "role ~a" rname))
-  (hash-set! role-var-sorts (list (syntax->datum pname) rname) sorts)
-  (for* ([terms (append (map ast-event-contents (ast-trace-events (ast-role-trace role)))
-                        (map decl-terms (ast-role-declarations role)))]
-         [t terms])
-    (term-sort! 'defprotocol where sorts t)))
-
-; Check sorts for a skeleton. A maplet that binds a role variable to a term of another disjoint sort is 
-; unsatisfiable (pre-emptively detect that noisily here).
-(define-for-syntax (check-skeleton-sorts! pname vars strands decls)
-  (define sorts (var-sorts vars))
-  (define where (format "the skeleton for ~a" (syntax->datum pname)))
-  (for* ([d decls] #:when d [t (decl-terms d)])
-    (term-sort! 'defskeleton where sorts t))
-  (for ([sa strands])
-    (define role (syntax->datum (ast-strand-role sa)))
-    (define role-sorts (hash-ref role-var-sorts (list (syntax->datum pname) role) (hash)))
-    (for ([mlt (ast-strand-maplets sa)])
-      (define var (ast-maplet-var mlt))
-      (define var-sort (hash-ref role-sorts (syntax->datum var) #f))
-      (define value-sort (term-sort! 'defskeleton where sorts (ast-maplet-value mlt)))
-      (when (and (member var-sort base-sorts) (member value-sort base-sorts) (not (equal? var-sort value-sort)))
-        (raise-syntax-error 'defskeleton
-                            (format "role ~a's variable ~a has sort ~a but is mapped to a term of sort ~a, in the skeleton for ~a"
-                                    role (syntax->datum var) var-sort value-sort (syntax->datum pname))
-                            var)))))
-
 (define-for-syntax (build-role-predicate-body pname rname rolesig a-trace role-decls vars)  
   ; E.g., ((t0 . (rel Timeslot)) (t1 . (join t0 (^ next)) 
   (let ([msg-var-decls
@@ -559,6 +471,8 @@
                      (let ([idx (unbox-and-increment skeleton-index)])
                        (check-skeleton-sorts! #'pname (attribute vars.tostruct) (attribute strands.tostruct)
                                               (list (attribute non-orig.tostruct) (attribute uniq-orig.tostruct)))
+                       (check-skeleton-declarations! #'pname (attribute strands.tostruct)
+                                                     (list (attribute non-orig.tostruct) (attribute uniq-orig.tostruct)))
                        (with-syntax ([skelesig (format-id #'pname "skeleton_~a_~a" #'pname idx)])                         
                        (quasisyntax/loc stx
                          (begin                           
@@ -636,7 +550,8 @@
          (flatten
           (for/list ([ast asts])
             (for/list ([term (if ast (accessor ast) '())]) ; if no such decls are present, do nothing
-              ;(printf "Processing orig declaration: kind=~a~n" (syntax->datum kind))
+              (let ([term-expr (datum-ast->expr this-strand-or-skeleton pname strand-role-or-skeleton-idx term #:id-converter id-converter)]
+                    [gen? (is-text-or-key-variable? term vars)])
               #`  (&&
                  ; Additional meaning to reflect CPSA for uniq- and non-orig:
                  ; this can't be a a key *prepopulated* for the attacker, since
@@ -645,28 +560,30 @@
                            (equal? (syntax->datum kind) 'one)) ; uniq-
                        #`(!
                           (in
-                           #,(datum-ast->expr this-strand-or-skeleton pname strand-role-or-skeleton-idx term #:id-converter id-converter)
+                           #,term-expr
                            (baseKnown Attacker)))
                        #'forge:true)
                  
                  ; actual origination constraints
-                 (#,kind ([aStrand strand])
-                        (||
-                         (originates aStrand
-                                     #,(datum-ast->expr this-strand-or-skeleton pname strand-role-or-skeleton-idx term #:id-converter id-converter))
-                         ; conflate origination and generation, but only when it's well-typed to do so
-                         ; (generation in our model is for text only, not keys)
-                         #,(begin
-                             ;(printf "  processing orig for term=~a~n" term)
-                             (if (is-text-or-key-variable? term vars)
-                                 #`(generates aStrand
-                                              #,(datum-ast->expr this-strand-or-skeleton pname strand-role-or-skeleton-idx term #:id-converter id-converter))
-                                 #'forge:false))))))))])
+                 ; Note: uniq-orig uses build-uniq-orig; the form below is for non-orig only 
+                 #,(if (equal? (syntax->datum kind) 'one)
+                       (build-uniq-orig term-expr)
+                       #`(no ([aStrand strand])
+                          (||
+                           (originates aStrand #,term-expr)
+                           ; conflate origination and generation, but only when it's well-typed to do so
+                           ; (generation in our model is for text only, not keys)
+                           ;(printf "  processing orig for term=~a~n" term)
+                           #,(if gen?
+                                 #`(generates aStrand #,term-expr)
+                                 #'forge:false)))))))))])
     result))
 
-
-;  (let* ([all-sigs (forge:State-sigs forge:curr-state)]
-;         [role-sigs (filter (lambda (s) (equal? 'name (forge:Sig-extends s))) all-sigs)])
+; As in CPSA: t originates on one strand, not generated by the attacker
+(define-for-syntax (build-uniq-orig term-expr)
+  (with-syntax ([t term-expr])
+    #'(&& (one ([aStrand strand]) (originates aStrand t))
+          (! (in t (join (join Attacker generated_times) Timeslot))))))
 
 (define-for-syntax (build-skeleton-strand-constraints pname skelesig skeleton-idx strand-ast strand-idx)  
   (let* ([this-strand (format-id skelesig "~a_strand~a" skelesig strand-idx)]
