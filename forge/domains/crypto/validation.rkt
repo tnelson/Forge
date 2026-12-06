@@ -138,6 +138,11 @@
     (define role-sorts (hash-ref role-var-sorts (list (syntax->datum pname) role) (hash)))
     (for ([mlt (ast-strand-maplets sa)])
       (define var (ast-maplet-var mlt))
+      (when (or (ast-enc? (ast-maplet-value mlt)) (ast-cat? (ast-maplet-value mlt)))
+        (raise-syntax-error 'defskeleton
+                            (format "role ~a's variable ~a is mapped to a compound term, in the skeleton for ~a; maplet values must be variables or keys"
+                                    role (syntax->datum var) (syntax->datum pname))
+                            var))
       (define var-sort (hash-ref role-sorts (syntax->datum var) #f))
       (define value-sort (term-sort! 'defskeleton where sorts (ast-maplet-value mlt)))
       (when (and (member var-sort base-sorts) (member value-sort base-sorts) (not (equal? var-sort value-sort)))

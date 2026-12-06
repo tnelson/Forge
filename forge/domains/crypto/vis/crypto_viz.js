@@ -506,21 +506,6 @@ function printFlattenedTerms(terms, container, x, y, color, shouldPrint) {
         if (!shouldPrint) {
             newText.remove();
         }
-
-        /*
-        const temp = container.append('text')
-            .attr('x', x)
-            .attr('y', y + h)
-            .style('font-family', '"Open Sans", sans-serif')
-            .style('fill', color)
-            .text(t);
-
-        temp.append('tspan')
-            .text(subscript)
-            .style('font-size', 12)
-            .attr('dx', 5)
-            .attr('dy', 5);
-*/
     }
 
     return w;
@@ -846,18 +831,7 @@ function render() {
                     .attr('y', boxY)
                     .attr('width', BOX_WIDTH)
                     .attr('height', BOX_HEIGHT);
-                /*
-                const g = d3.select(svg)
-                    .append('svg')
-                    .attr('id', id)
-                    .attr('x', boxX)
-                    .attr('y', boxY)
-                    .attr('width', BOX_WIDTH)
-                    .attr('height', BOX_HEIGHT)
-                    .attr('viewBox', `${boxX} ${boxY} ${BOX_WIDTH} ${BOX_HEIGHT}`)
-                    .style('overflow', 'scroll')
-                    .style('display', 'block');*/
-            
+
                 // append the rect
                 const r = g.append('rect')
                     .attr('x', boxX)

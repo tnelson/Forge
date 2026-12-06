@@ -79,6 +79,14 @@
                   (vars (m text))
                   (defstrand init 1 (k m))))))
 
+  ; a maplet value must be a variable or key, not a compound term
+  (check-exn #rx"role resp's variable n is mapped to a compound term"
+             (lambda ()
+               (convert-compile-time-error
+                (defskeleton fwd
+                  (vars (m text) (k skey))
+                  (defstrand resp 2 (n (enc m k)))))))
+
   ; a skeleton's uniq-orig value must originate on one of its strands
   (check-exn #rx"uniq-orig n in the skeleton for fwd: the value must originate"
              (lambda ()

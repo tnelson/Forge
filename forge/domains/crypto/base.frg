@@ -193,7 +193,9 @@ pred wellformed {
     {d in (a.generated_times).t}    
     }} -- (end big disjunction for learned_times)
   
-  -- If you generate something, you do it once only
+  -- If you generate something, you do it once only. this is implied by the learned_times and 
+  -- generation rules when `next is linear`, but keeping this constraint as a fallback in case
+  -- `next is linear` is accidentally left out somewhere.
   all a: name | all d: text | lone t: Timeslot | d in (a.generated_times).t
 
   -- Messages comprise only values known by the sender
@@ -212,12 +214,6 @@ pred wellformed {
   PrivateKey.(KeyPairs.pairs) = PublicKey -- total
   all privKey: PrivateKey | {one pubKey: PublicKey | privKey->pubKey in KeyPairs.pairs} -- uniqueness re: pairing
   all priv1: PrivateKey | all priv2: PrivateKey - priv1 | all pub: PublicKey | priv1->pub in KeyPairs.pairs implies priv2->pub not in KeyPairs.pairs
-
-  -- Private keys are disjoint with respect to ownership
-  all a1, a2: name | { 
-    (some KeyPairs.owners.a1 and a1 != a2) implies 
-      (KeyPairs.owners.a1 != KeyPairs.owners.a2)
-  }
 
   -- a name has at most one private key
   all a: name | lone KeyPairs.owners.a
