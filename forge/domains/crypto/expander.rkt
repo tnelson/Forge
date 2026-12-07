@@ -11,6 +11,9 @@
 ; DESIGN CHOICES:
 ;   - non-orig: no strand originates the value, and if it's text/key none generates it.
 ;   - uniq-orig: exactly one strand originates the value, and the attacker doesn't generate it.
+;   - "Natural" role semantics (see CPSA Primer, Appendix B "Omitted Executions", p. 32): 
+;      if a role variable x's first mention is in a send, the value of x at that time cannot 
+;      be carried by an earlier receive, even if another variable is used. 
 
 ;   - no ordering on message contents (could do with sequencing/adding column)
 ;   - strands can match within encrypted terms they cannot decrypt (unrealistic, should fix)
@@ -404,7 +407,15 @@
                     #,@(for/list ([ev (ast-trace-events a-trace)]
                                   [i (in-naturals)])
                          (let ([msg (format-id (ast-event-origstx ev) "t~a" i)])
-                           (build-event-assertion pname rname #'rv ev msg))))))))))
+                           (build-event-assertion pname rname #'rv ev msg)))
+
+                    ; "Natural" role semantics (see design choices)
+                    #,@(let ([evs (ast-trace-events a-trace)])
+                         (for*/list ([own (role-own-vars vars a-trace)]
+                                     [j (in-range (cdr own))]
+                                     #:when (eq? (ast-event-type (list-ref evs j)) 'recv))
+                           #`(! (in (join rv #,(id->strand-var pname rname (car own)))
+                                    (subterm (join #,(format-id (ast-event-origstx (list-ref evs j)) "t~a" j) data)))))))))))))
 
 (define-for-syntax (wrap-msg-vars var-decls stx)
   (if (equal? '() var-decls)

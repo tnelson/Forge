@@ -88,4 +88,18 @@ test expect {
           exactly 1 selfkey_init, 0 guess_init, 0 oneevent_init, 0 hello_init, 0 hello_resp, 0 sig_resp, 0 chal_init, 0 chal_resp, exactly 2 strand, 3 Int
       for {next is linear}
       is sat
+
+    -- a skeleton's uniq-orig value originates on the skeleton's strand. 
+    -- check that such a strand cannot first receive the value.
+    skeleton_uniq_orig_on_skeleton_strand: {
+        wellformed
+        exec_fwdorig_init
+        exec_fwdorig_resp
+        constrain_skeleton_fwdorig_2
+        some r: fwdorig_resp | r.fwdorig_resp_n = skeleton_fwdorig_2.skeleton_fwdorig_2_n and r.fwdorig_resp_n in r.fwdorig_resp_x
+    } for exactly 3 Timeslot, exactly 1 KeyPairs, 2 name, 2 text, 0 Key, 0 Ciphertext, 4 mesg,
+          exactly 1 fwdorig_init, exactly 1 fwdorig_resp, 0 selfkey_init, 0 guess_init, 0 oneevent_init, 0 hello_init, 0 hello_resp,
+          0 sig_resp, 0 chal_init, 0 chal_resp, exactly 3 strand, 3 Int
+      for {next is linear}
+      is unsat
 }

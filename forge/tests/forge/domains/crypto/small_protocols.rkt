@@ -59,3 +59,19 @@
   (defrole init
     (vars (a name) (n text))
     (trace (send (enc n (ltk a a))))))
+
+; `resp` receives `x` (which it doesn't use) before sending `n`; the skeleton's `resp` originates `n`
+; **By itself**, this protocol would admit a valid run where init and resp `n` have different values.
+(defprotocol fwdorig basic
+  (defrole init
+    (vars (n text))
+    (trace (send n)))
+  (defrole resp
+    (vars (x mesg) (n text))
+    (trace (recv x)
+           (send n))))
+
+(defskeleton fwdorig
+  (vars (n text))
+  (defstrand resp 2 (n n))
+  (uniq-orig n))

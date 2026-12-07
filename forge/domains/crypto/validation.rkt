@@ -7,7 +7,8 @@
          "ast.rkt")
 
 (provide check-role-sorts! check-skeleton-sorts!
-         check-role-declarations! check-skeleton-declarations!)
+         check-role-declarations! check-skeleton-declarations!
+         role-own-vars)
 
 ; variable name -> declared sort
 (define (var-sorts vars)
@@ -72,6 +73,16 @@
   (for/first ([ev events]
               #:when (ormap (lambda (c) (carries? d c)) (ast-event-contents ev)))
     (eq? (ast-event-type ev) 'send)))
+
+; The role's own values: (var . i) for each var that first appears in send event i
+(define (role-own-vars vars trace)
+  (define events (ast-trace-events trace))
+  (for*/list ([d (ast-vars-assoc-decls vars)]
+              [i (in-value (for/first ([ev events] [i (in-naturals)]
+                                       #:when (ormap (lambda (c) (carries? (syntax->datum (first d)) c)) (ast-event-contents ev)))
+                             i))]
+              #:when (and i (eq? (ast-event-type (list-ref events i)) 'send)))
+    (cons (first d) i)))
 
 (define (term-stx t fallback)
   (match t

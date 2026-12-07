@@ -65,9 +65,12 @@ sig Timeslot {
   receiver: one strand,  
   data: set mesg,
 
-  -- relation is: Tick x Microtick x learned-mesg
-  -- Only one agent per tick is receiving, so always know which agent's workspace it is
-  workspace: set Timeslot -> mesg
+  -- This "workspace" is used to model decryption without risk of cycles. The 2nd "Timeslot"
+  -- component is actually for the micro-tick, not the tick. Only one agent per tick is receiving,
+  -- so always know which agent's workspace it is. 
+  -- Rather than storing learned values (which would range over all `mesg`), instead keep track of 
+  -- which Ciphertexts are opened at that microtick (narrowing the domain).
+  opened: set Timeslot -> Ciphertext
 }
 
 -- As names process received messages, they learn pieces of data
@@ -111,6 +114,15 @@ fun baseKnown[a: name]: set mesg {
     a + name
 }
 
+/** What the receiver in timeslot `t` can extract from the received message within microticks `ms` */
+fun extracted[t: Timeslot, ms: set Timeslot]: set mesg {
+  -- TODO Base case:
+  -- TODO received the data in the clear just now
+  ((some ms & (Timeslot - Timeslot.next)) => t.data else (none & mesg)) +
+  -- TODO the encrypted term contains d
+  ((t.opened)[ms]).plaintext
+}
+
 /** This (large) predicate contains the vast majority of domain axioms */
 pred wellformed {
   -- Design choice: only one message event per timeslot;
@@ -125,13 +137,7 @@ pred wellformed {
   -- (this prevents cyclic knowledge justifications; the microticks only handle decryption)
   all m: Timeslot | m.sender.agent != m.receiver.agent
 
-  -- workspace: workaround to avoid cyclic justification within just deconstructions
-  -- AGENT -> TICK -> MICRO-TICK LEARNED_SUBTERM
-  all d: mesg | all t, microt: Timeslot | let a = t.receiver.agent | d in (workspace[t])[microt] iff {
-    -- Base case:
-    -- received the data in the clear just now 
-    {d in t.data and no microt.~next}
-    or
+  all t, microt: Timeslot | let a = t.receiver.agent | {
     -- Inductive case:
     -- breaking down a ciphertext we learned *previously*, or that we've produced from 
     -- something larger this timeslot via a key we learned *previously*, or that we've 
@@ -139,20 +145,12 @@ pred wellformed {
     -- subtracting the *reflexive* transitive closure is crucial in preventing cyclic justification.
     --   Note: the baseKnown function includes an agent's private key, otherwise "prior
     --   knowledge" is empty (even of their private key!)
-    { 
-      {some superterm : Ciphertext | { 
-      -- the encrypted term contains d     
-      d in superterm.plaintext and    
+    let prior = (a.learned_times).(Timeslot - t.*next) + extracted[t, Timeslot - microt.*next] + baseKnown[a] |
+    (t.opened)[microt] = {superterm: Ciphertext |
       -- the encrypted term is known or derived in this moment
-      superterm in (a.learned_times).(Timeslot - t.*next) +
-                   workspace[t][Timeslot - microt.*next] + 
-                   baseKnown[a] and
+      superterm in prior and
       -- the key can be known or derived in this moment (or is generated in this moment)
-      getInv[superterm.encryptionKey] in (a.learned_times).(Timeslot - t.*next) + 
-                                         workspace[t][Timeslot - microt.*next] +
-                                         baseKnown[a] + 
-                                         (a.generated_times).t
-    }}}
+      getInv[superterm.encryptionKey] in prior + (a.generated_times).t}
   }
  
   -- names only learn information that associated strands are explicitly sent 
@@ -161,7 +159,7 @@ pred wellformed {
     -- they have not already learned this value
     {d not in (a.learned_times).(Timeslot - t.*next)} and 
 
-    -- This base-case is handled in the workspace now, hence commented out:
+    -- TODO This base-case is handled in the workspace now, hence commented out:
     --   They received a message directly containing d (may be a ciphertext)
     {
     -- deconstruct encrypted term 
@@ -174,7 +172,7 @@ pred wellformed {
     -- consider: (k1, enc(k2, enc(n1, invk(k2)), invk(k1)))
     -- or, worse: (k1, enc(x, invk(k3)), enc(k2, enc(k3, invk(k2)), invk(k1)))
     { t.receiver.agent = a
-      d in workspace[t][Timeslot] -- derived in any micro-tick in this (reception) timeslot
+      d in extracted[t, Timeslot] -- derived in any micro-tick in this (reception) timeslot
     }   
     or 
     -- construct encrypted terms (only allow at NON-reception time; see above)
