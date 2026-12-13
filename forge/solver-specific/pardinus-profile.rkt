@@ -327,9 +327,7 @@
 (define (print-header info prof noun)
   (printf "~nTranslation profile for ~a:~n" (run-info-name info))
   (when (> (profile-translations prof) 1)
-    (printf "  (summed over the ~a translations made, one per trace length tried)~n" (profile-translations prof)))
-  (printf "  total: clauses built for the ~a, with the predicates it calls (reused clauses not shown);~n" noun)
-  (printf "  own: built by its own formulas.~n"))
+    (printf "  (summed over ~a translations, usually for each trace length)~n" (profile-translations prof))))
 
 
 ;;;;;;;;;;;;;;;;;;;;;
