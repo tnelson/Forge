@@ -19,6 +19,8 @@ The core of Forge is mostly Racket; the front-end (Sterling/Spytial/CND) is Reac
 
 Always use types whenever possible. Do not typecast (i.e., use `any` type or `as` in TypeScript, or equivalents in Racket.) 
 
+## Editing and Git
+
 Never edit README.md, AGENTS.md, CLAUDE.md, or human-facing documentation. These are human-managed. 
 
 Do not make any git commits yourself. This includes `git am` where patches are applied and then committed automatically. I write all commit messages myself. 
@@ -27,7 +29,9 @@ Label every code comment you add or change by starting it with `CLAUDE:` (e.g., 
 
 Comments must be concise, without narrative statements related to current state. E.g., "This passes with the current fix" would violate this principle because it refers to something ephemeral.
 
+## Testing 
 
+Only run the full testing suite after major changes or to conclude a large chunk of work. Otherwise, run smaller, focused subsets of tests.
 
 ## Important Notes
 

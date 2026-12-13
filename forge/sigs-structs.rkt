@@ -275,6 +275,7 @@
         'no_overflow       'false
         'fol2bool_cache_record_limit #f
         'solve_cache       (if (equal? (getenv "FORGE_SOLVE_CACHE") "off") 'off 'on)
+        'translation_profile 'off
         'java_exe_location #f))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -331,6 +332,7 @@
         'no_overflow (oneof-pred '(false true))
         'fol2bool_cache_record_limit (lambda (x) (or (not x) (exact-positive-integer? x)))
         'solve_cache (oneof-pred '(on off))
+        'translation_profile (oneof-pred '(off on calls lines))
         'java_exe_location (lambda (x) (or (equal? x #f) (string? x)))))
 
 (define option-types-names
@@ -356,6 +358,7 @@
         'no_overflow "one of: false or true"
         'fol2bool_cache_record_limit "positive integer"
         'solve_cache "one of: on or off"
+        'translation_profile "one of: off, on, calls, or lines"
         'java_exe_location "string"))
 
 

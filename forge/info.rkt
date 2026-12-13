@@ -19,6 +19,7 @@
                "pretty-format"        ; for occasional wrapping of large formulas
                "predicates"           ; for occasional ease of defining boolean-valued functions
                "http-easy-lib"        ; net/http-easy, used for version check
+               "text-table"           ; table layout helper for profiling reports
                ))
 
 

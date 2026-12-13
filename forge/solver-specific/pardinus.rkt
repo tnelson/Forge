@@ -30,6 +30,7 @@
           racket/hash)
 
 (require forge/solver-specific/pardinus-cores)
+(require forge/solver-specific/pardinus-profile)
 
 (provide send-to-kodkod get-next-kodkod-model)
 (provide write-kodkod-problem kodkod-solve-raw process-kodkod-raw)
@@ -56,7 +57,7 @@
 
   (pardinus-print (pardinus:print-cmd (format "(with ~a" run-name)))
   (pardinus-print
-   (pardinus:configure (format ":bitwidth ~a :solver ~a :max-solutions 1 :verbosity ~a :skolem-depth ~a :sb ~a :core-gran ~a :core-minimization ~a :log-trans ~a :no-overflow ~a ~a ~a~a"                               
+   (pardinus:configure (format ":bitwidth ~a :solver ~a :max-solutions 1 :verbosity ~a :skolem-depth ~a :sb ~a :core-gran ~a :core-minimization ~a :log-trans ~a :no-overflow ~a ~a ~a~a~a"                               
                                bitwidth 
                                solverspec
                                (get-option run-spec 'engine_verbosity) ; see the Wiki for levels
@@ -73,7 +74,8 @@
                                    (format ":max-trace-length ~a" (get-option run-spec 'max_tracelength))
                                    "")
                                (let ([limit (get-option run-spec 'fol2bool_cache_record_limit)])
-                                 (if limit (format " :fol2bool-cache-record-limit ~a" limit) ""))))
+                                 (if limit (format " :fol2bool-cache-record-limit ~a" limit) ""))
+                               (translation-profile-args run-spec)))
    (pardinus:declare-univ (length all-atoms)))
 
   ; Declare ints
@@ -122,6 +124,7 @@
   ; Keep track of which formula corresponds to which CLI assert
   ; for highlighting unsat cores.
   (define core-map (make-hash))
+  (register-translation-profile-run! core-map run-name run-spec run-constraints)
   
   (for ([p run-constraints]
         [assertion-number (in-naturals)])
@@ -231,6 +234,8 @@
           [idx (range (length (Unsat-core result)))])
                (pretty-print-core-formula idx (length (Unsat-core result)) id core-map)))
     
+  (define stats (if (Sat? result) (Sat-stats result) (Unsat-stats result)))
   (when (@>= (get-verbosity) VERBOSITY_LOW)
-    (displayln (format-statistics (if (Sat? result) (Sat-stats result) (Unsat-stats result)) from-solved-cache?)))
+    (displayln (format-statistics stats from-solved-cache?)))
+  (report-translation-profile stats core-map)
   result)
