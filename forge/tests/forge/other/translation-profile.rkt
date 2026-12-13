@@ -124,5 +124,5 @@ EOF
     (when tbl
       (check-row tbl "toggle")
       (check-row tbl "(trace encoding)")
-      (check-not-false (findf (lambda (l) (string-contains? l "summed over the 4 translations")) tbl)
+      (check-not-false (findf (lambda (l) (string-contains? l "summed over 4 translations")) tbl)
                        (string-join tbl "\n")))))
