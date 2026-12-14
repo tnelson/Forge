@@ -104,8 +104,8 @@ Typescope : EXACTLY-TOK? Number QualName
 Const : NONE-TOK | UNIV-TOK | IDEN-TOK
       | MINUS-TOK? Number 
 
-NT-SatisfiabilityDecl : Name /COLON-TOK /ASSERT-TOK NT-Expr /IS-TOK (SAT-TOK | UNSAT-TOK | FORGE_ERROR-TOK) Scope? (/FOR-TOK Bounds)? 
-                         | /ASSERT-TOK NT-Expr /IS-TOK (SAT-TOK | UNSAT-TOK | FORGE_ERROR-TOK) Scope? (/FOR-TOK Bounds)?
+NT-SatisfiabilityDecl : Name /COLON-TOK /ASSERT-TOK NT-Expr /IS-TOK (SAT-TOK | UNSAT-TOK | FORGE_ERROR-TOK (PATH-OR-STR-TOK)?) Scope? (/FOR-TOK Bounds)? 
+                         | /ASSERT-TOK NT-Expr /IS-TOK (SAT-TOK | UNSAT-TOK | FORGE_ERROR-TOK (PATH-OR-STR-TOK)?) Scope? (/FOR-TOK Bounds)?
 
 NT-PropertyDecl : Name /COLON-TOK /ASSERT-TOK NT-Expr /IS-TOK (SUFFICIENT-TOK | NECESSARY-TOK) /FOR-TOK Name Scope? (/FOR-TOK Bounds)?
              | /ASSERT-TOK NT-Expr /IS-TOK (SUFFICIENT-TOK | NECESSARY-TOK) /FOR-TOK Name Scope? (/FOR-TOK Bounds)?

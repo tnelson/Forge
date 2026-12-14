@@ -29,8 +29,11 @@ assert {} is sat
 
 
 stderr: assert producesErr is forge_error
+stderrMsg: assert producesErr is forge_error "must have same arity"
+assert producesErr is forge_error "must have same arity"
 
 -- Test in suite context
 test suite for isDirectedTree { assert isDirectedTree is sat for 3 Node }
 test suite for impossible { assert impossible is unsat for exactly 1 Node }
 test suite for producesErr { assert producesErr is forge_error for exactly 1 Node }
+test suite for producesErr { assert producesErr is forge_error "must have same arity" for exactly 1 Node }

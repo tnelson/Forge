@@ -415,16 +415,18 @@
       #:with bounds (if (attribute -bounds) #'-bounds.translate #'())))
 
 (define-syntax-class SatisfiabilityDeclClass
-  #:attributes (tname prop expected scope default-scope bounds)
+  #:attributes (tname prop expected expected-details scope default-scope bounds)
   (pattern ((~datum NT-SatisfiabilityDecl)
             (~optional -tname:NameClass)
             -prop:ExprClass
-            (~and (~or "sat" "unsat" "forge_error") ct)
+            (~or (~and (~or "sat" "unsat") ct)
+                 (~seq (~and "forge_error" ct) (~optional -msg:string)))
             (~optional -scope:ScopeClass)
             (~optional -bounds:BoundsClass))
     #:with tname (if (attribute -tname) #'-tname.name (datum->syntax #f ""))
     #:with prop #'-prop
     #:with expected (string->symbol (syntax-e #'ct))
+    #:attr expected-details (attribute -msg)
     #:with scope (if (attribute -scope) #'-scope.translate #'())
     #:attr default-scope (and (attribute -scope) (attribute -scope.default-scope))
     #:with bounds (if (attribute -bounds) #'-bounds.translate #'())))
@@ -1177,7 +1179,8 @@
         #:scope sd.scope
         (~? (~@ #:default-scope sd.default-scope))
         #:bounds sd.bounds
-        #:expect sd.expected ))]))
+        #:expect sd.expected
+        (~? (~@ #:expect-details sd.expected-details))))]))
 
 (define-syntax (NT-ConsistencyDecl stx)
   (syntax-parse stx
