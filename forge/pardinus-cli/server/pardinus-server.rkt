@@ -7,7 +7,8 @@
 (require (only-in racket curry add-between))
 (require "native-dir.rkt")
 
-(provide pardinus-initializer server% native-glucose-available? predict-native-glucose-available?)
+(provide pardinus-initializer server% native-glucose-available? predict-native-glucose-available?
+         native-cadical-available? predict-native-cadical-available?)
 
 ; Helper box for resolving the "default" solver
 (define native-glucose-present (box #f))
@@ -41,6 +42,18 @@
        (let-values ([(native-dir native-subdir cpu-choice) (native-dir-for-probe (java-probe java))])
          (glucose-in? native-dir))))
 
+; Is native CaDiCaL available? Like Glucose, computed without starting the server. 
+(define native-cadical-present (box #f))
+(define (native-cadical-available?) (unbox native-cadical-present))
+(define (cadical-in? native-dir)
+  (define name (case (system-type 'os*) [(macosx) "libcadical.dylib"] [(windows) "cadical.dll"] [else "libcadical.so"]))
+  (and native-dir (file-exists? (build-path native-dir name)) #t))
+(define (predict-native-cadical-available? java-exe)
+  (define java (find-java-exe java-exe))
+  (and java (file-exists? java)
+       (let-values ([(native-dir native-subdir cpu-choice) (native-dir-for-probe (java-probe java))])
+         (cadical-in? native-dir))))
+
 (define (pardinus-initializer solver-type solver-subtype java-exe)
   (unless (member solver-type '(incremental stepper))
     (raise (format  "Invalid solver type: ~a" solver-type)))
@@ -71,6 +84,7 @@
     (define java-arch-name (java-os-arch java-probe-output))
     (define-values (native-dir native-subdir cpu-choice) (native-dir-for-probe java-probe-output))
     (set-box! native-glucose-present (glucose-in? native-dir))
+    (set-box! native-cadical-present (cadical-in? native-dir))
     
     ; Even if there are no native libraries available, Forge can run via SAT4j.
     (define lib-path-args

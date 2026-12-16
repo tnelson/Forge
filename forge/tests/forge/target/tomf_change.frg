@@ -10,7 +10,7 @@
 */
 
 option problem_type target
-option solver PMaxSAT4J
+option solver CaDiCaL
 
 abstract sig Coin {}
 sig Penny, Nickel, Dime, Quarter extends Coin {}

@@ -6,7 +6,7 @@
 */
 
 option problem_type target
-option solver PMaxSAT4J
+option solver CaDiCaL
 
 // Not intended to run, should be called by tomf.rkt. 
 // If debugging, comment this line out.

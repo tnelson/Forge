@@ -29,6 +29,12 @@ Label every code comment you add or change by starting it with `CLAUDE:` (e.g., 
 
 Comments must be concise, without narrative statements related to current state. E.g., "This passes with the current fix" would violate this principle because it refers to something ephemeral.
 
+When producing profiling results, always name the units: e.g., milliseconds, number of clauses, etc. Raw numbers without units cause confusion.
+
+When asking the user to do something, always remind them of the commands to run.
+
+Prefer short, descriptive identifiers for issues over numeric values or codes like "P11". 
+
 ## Testing 
 
 Only run the full testing suite after major changes or to conclude a large chunk of work. Otherwise, run smaller, focused subsets of tests.

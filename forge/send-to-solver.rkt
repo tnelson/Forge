@@ -38,6 +38,8 @@
   (Values Output-Port Input-Port Input-Port  (-> Void) (-> Boolean)))]
   [(native-glucose-available? pardinus:native-glucose-available?) (-> Boolean)]
   [(predict-native-glucose-available? pardinus:predict-native-glucose-available?) (-> (U False Path-String) Boolean)]
+  [(native-cadical-available? pardinus:native-cadical-available?) (-> Boolean)]
+  [(predict-native-cadical-available? pardinus:predict-native-cadical-available?) (-> (U False Path-String) Boolean)]
   [(warning-count pardinus:warning-count) (-> Integer)]
   [(read-ack pardinus:read-ack) (-> Input-Port Input-Port Any)])
 
@@ -84,6 +86,9 @@
 ; If they change, Forge may need to restart its solver process with new parameters.
 (: server-kind (Boxof Any))
 (define server-kind (box #f))
+; The fallback warning is given once per process.
+(: cadical-fallback-warned (Boxof Boolean))
+(define cadical-fallback-warned (box #f))
 
 ; In order to prevent a bad crash, keep track of run-names used in the past, 
 ; and throw a friendlier error if one is re-used. 
@@ -267,9 +272,9 @@
   ; Pardinus will reject any non-MaxSAT solver in target mode.
   (when (and (equal? backend 'pardinus)
              (equal? 'target (get-option run-spec 'problem_type))
-             (not (member (get-option run-spec 'solver) '(default PMaxSAT4J))))
+             (not (member (get-option run-spec 'solver) '(default CaDiCaL PMaxSAT4J))))
     (raise-forge-error
-     #:msg (format "option problem_type target requires the PMaxSAT4J solver, but option solver was ~a. Remove the solver option, or set it to PMaxSAT4J."
+     #:msg (format "option problem_type target requires the CaDiCaL or PMaxSAT4J solver, but option solver was ~a. Remove the solver option, or set it to CaDiCaL or PMaxSAT4J."
                    (get-option run-spec 'solver))
      #:context run-command))
  
@@ -344,7 +349,17 @@
   ; Use Glucose (or PMaxSAT4J, if target-oriented) as the default if its native library is present.
   (define (resolve-default-solver) : Symbol
     (define choice
-      (cond [(equal? 'target (get-option run-spec 'problem_type)) 'PMaxSAT4J]
+      (cond [(equal? 'target (get-option run-spec 'problem_type))
+             (cond [(if use-solve-cache?
+                        (pardinus:predict-native-cadical-available? cache-java-exe)
+                        (pardinus:native-cadical-available?))
+                    'CaDiCaL]
+                   [else
+                    (unless (unbox cadical-fallback-warned)
+                      (set-box! cadical-fallback-warned #t)
+                      (raise-forge-warning #:msg "Unable to load CaDiCaL solver; falling back to SAT4J"
+                                           #:context run-command))
+                    'PMaxSAT4J])]
             [(if use-solve-cache?
                  (pardinus:predict-native-glucose-available? cache-java-exe)
                  (pardinus:native-glucose-available?))

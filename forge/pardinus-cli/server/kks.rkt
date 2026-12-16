@@ -18,7 +18,8 @@
 
 (define server-name "Pardinus")
 
-(provide start-server native-glucose-available? predict-native-glucose-available?)
+(provide start-server native-glucose-available? predict-native-glucose-available?
+         native-cadical-available? predict-native-cadical-available?)
 
 ; Solver-level warnings should prevent caching for the run yielding the warning.
 (provide warning-count)

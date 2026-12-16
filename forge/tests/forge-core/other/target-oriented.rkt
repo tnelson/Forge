@@ -19,7 +19,9 @@
 ; effect; we need to create Options ourselves
 (define the-options
   (hash-set (hash-set forge:DEFAULT-OPTIONS 'problem_type 'target) 
-            'solver 'PMaxSAT4J))
+            'solver 'CaDiCaL))
+; Fallback solver, for a few smoke tests.
+(define sat4j-options (hash-set the-options 'solver 'PMaxSAT4J))
   
 
 ; Create a Run, but don't open a visualizer
@@ -27,7 +29,8 @@
 ; Also, the "run" macro is a bit annoying to use here, so just use forge/functional.
 (define-syntax (run-graph-test stx)
   (syntax-parse stx
-    [(run-graph-test in-nodes in-edges in-distance in-preds node-scope)
+    [(run-graph-test in-nodes in-edges in-distance in-preds node-scope
+                     (~optional options #:defaults ([options #'the-options])))
      (syntax/loc stx
          (begin 
            (define target-run
@@ -36,7 +39,7 @@
                        #:sigs (list Node)
                        #:relations (list edges)
                        #:scope (list (list Node node-scope))
-                       #:options the-options
+                       #:options options
                        #:target (forge:Target (hash 'Node in-nodes 
                                                     'edges in-edges)
                                               in-distance)))
@@ -78,6 +81,12 @@
                 '()
                 3)
 
+(run-graph-test '()
+                '()
+                'far_noretarget
+                '()
+                3
+                sat4j-options)
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ; One standalone check for the run macro, since the above all use make-run

@@ -299,7 +299,7 @@
 (define (oneof-pred lst)
   (lambda ([x : Any]) (if (member x lst) #t #f)))
 
-(define VALID_BUILTIN_SOLVERS '(default SAT4J Glucose MiniSat MiniSatProver PMaxSAT4J))
+(define VALID_BUILTIN_SOLVERS '(default SAT4J Glucose CaDiCaL MiniSat MiniSatProver PMaxSAT4J))
 
 (define option-types
   (hash 'eval-language symbol?

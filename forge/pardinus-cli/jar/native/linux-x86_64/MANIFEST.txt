@@ -1,11 +1,11 @@
 native solver libraries for linux-x86_64
-built (UTC):      2026-11-17T18:02:31Z
-pardinus commit:  279e1514a6586b6fb62e7b52a739035d085d03d3 (tracked files: clean)
+built (UTC):      2026-12-16T23:32:40Z
+pardinus commit:  a943c947a42e211cd2f45451d339092c6a09ab4b (tracked files: clean)
 base image:       ubuntu:20.04@sha256:8feb4d8ca5354def3d8fce243717141ce31e2c428701f6682bd2fafe15388214
 builder image:    pardinus-native-builder:eeae0a1272ab-x86_64
 build OS:         Ubuntu 20.04.6 LTS, glibc 2.31
 extra c/c++ flags: none
-verifier sha256:  7cef3d17fcb671a2faf337f836c90773ad34d8c1b461c98eeecd79a1f827f9fa
+verifier sha256:  4d8637e5effa4ce39cbe9692ed8a6a5aa15edf2296641c760a666f9b1f1ed0ea
 compiler:         g++ (Ubuntu 9.4.0-1ubuntu1~20.04.2) 9.4.0
 jdk:              javac 17.0.15
 toolchain pkgs:   binutils=2.34-6ubuntu1.11 g++=4:9.3.0-1ubuntu2 gcc=4:9.3.0-1ubuntu2 git=1:2.25.1-1ubuntu3.14 libc6=2.31-0ubuntu9.18 wget=1.20.3-1ubuntu2.1 
@@ -18,12 +18,14 @@ pinned sources (sources.lock):
   lingeling  sha256  9d1fc5d5804fdc41cb3b8cb2dedabbd3fb27e639b3b1f57e157153665828fb81  lingeling/lingeling-ayv-86bf266-140429.zip
   minisat    git     14c78206cd12d1d36b7e042fa758747c135670a4                          minisat/minisat
   minisatp   vendored 7377e0bccf8bafcb4f3c4dcf108e51cdb3faa7de                         minisatp/minisatp
+  cadical    git     c60730422e758ef1cebe7aeddf2dda31c996bf04                          cadical/cadical
   llvm-mingw-x86_64   sha256  919380403de87dca3c581c2053230cd298af5e891286628ba0613b7fed370926  llvm-mingw-20261104-ucrt-ubuntu-22.04-x86_64.tar.xz
   llvm-mingw-aarch64  sha256  595e95bdffabfc62559fe26e30bdfbccf277cbaed4902793555015ee47306b94  llvm-mingw-20261104-ucrt-ubuntu-22.04-aarch64.tar.xz
   jdk-jni-h           sha256  1266aea5b9f5d5db1cb6f8e5c6c43cfa7f80bc4f72d7fe42c6131bb939dc70f4  jni.h
   jdk-jni-md-windows  sha256  dbf96659c4c840b15ef40237db0c65657eca7a70904225fc984deb38999df515  jni_md.h
 
 libraries (sha256, bytes, name):
+  5aa6e48a199f6af08008b1df121057074296813aceeece227dde9ed6fbade6cb  2107712  libcadical.so
   eae6f39c9ada9bec588fcab61b7dc9ec301b089c0b09df5a2c64cae221721b9f  1909288  libglucose.so
   3a38b9a62cf43e446dc2003f61512fcd076ba7a9e3d06266fba2984ed2db10ae  616120  liblingeling.so
   9ed5d685d138dda1aabe1a13e0885534130a7d6b4a792b913f97d71eb836f71e  1873784  libminisat.so

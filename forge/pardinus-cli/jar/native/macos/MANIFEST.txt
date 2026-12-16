@@ -1,15 +1,15 @@
 native solver libraries for macos
-built (UTC):        2026-11-17T18:03:59Z
-pardinus commit:    279e1514a6586b6fb62e7b52a739035d085d03d3 (tracked files: clean)
-build host:         macOS 26.7.1, arm64
+built (UTC):        2026-12-16T23:35:34Z
+pardinus commit:    a943c947a42e211cd2f45451d339092c6a09ab4b (tracked files: clean)
+build host:         macOS 27.2.1, arm64
 xcode:              
-compiler:           Apple clang version 21.0.0 (clang-2100.3.34.2)
-sdk:                27.0 (/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk)
+compiler:           Apple clang version 21.0.0 (clang-2100.4.1.1)
+sdk:                27.2 (/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk)
 jdk:                javac 26.0.2.1
 deployment target:  macOS 12.0
 cpus:               x86_64 arm64
 link flags:         -Wl,-dead_strip_dylibs -Wl,-install_name,@rpath/<library>.dylib
-verifier sha256:    3d3015f098f512fc7356a038c6b2d23a2385c451e2c87cb3eebcdaeae2ef39bc
+verifier sha256:    ca4d66b47c3b3fc14a66385a3f2cc06769ae57abdb3fd826731ac86577b9b551
 waf sha256:         93909bca823a675f9f40af7c65b24887c3a3c0efdf411ff1978ba827194bdeb0
 
 pinned sources (sources.lock):
@@ -18,13 +18,15 @@ pinned sources (sources.lock):
   lingeling  sha256  9d1fc5d5804fdc41cb3b8cb2dedabbd3fb27e639b3b1f57e157153665828fb81  lingeling/lingeling-ayv-86bf266-140429.zip
   minisat    git     14c78206cd12d1d36b7e042fa758747c135670a4                          minisat/minisat
   minisatp   vendored 7377e0bccf8bafcb4f3c4dcf108e51cdb3faa7de                         minisatp/minisatp
+  cadical    git     c60730422e758ef1cebe7aeddf2dda31c996bf04                          cadical/cadical
   llvm-mingw-x86_64   sha256  919380403de87dca3c581c2053230cd298af5e891286628ba0613b7fed370926  llvm-mingw-20261104-ucrt-ubuntu-22.04-x86_64.tar.xz
   llvm-mingw-aarch64  sha256  595e95bdffabfc62559fe26e30bdfbccf277cbaed4902793555015ee47306b94  llvm-mingw-20261104-ucrt-ubuntu-22.04-aarch64.tar.xz
   jdk-jni-h           sha256  1266aea5b9f5d5db1cb6f8e5c6c43cfa7f80bc4f72d7fe42c6131bb939dc70f4  jni.h
   jdk-jni-md-windows  sha256  dbf96659c4c840b15ef40237db0c65657eca7a70904225fc984deb38999df515  jni_md.h
 
 libraries (sha256, bytes, name):
-  ee1ccc80ffdb41525360f9e6835de9299fcc7c67d0b241d4851c5cde10ffdc18  295600  libglucose.dylib
-  5223eb94d572253a4bba3801cd52542a72afd18df03d8dbda5f5841348a3c884  1165440  liblingeling.dylib
-  65fbbe2bf72874c570f98b07c8a9def298de368d014ad28e54535f1ce8093fcd  228080  libminisat.dylib
-  94897ad1ffaba5fa297dd662fd2a241188ee63ef767c02f8d0d409680a9d8940  143688  libminisatprover.dylib
+  43bb5f364e089012b3f994209042b1b87a7830971a8eda7a69ef4165ca06de82  3117792  libcadical.dylib
+  3ebc59877e1b332a30ecd3632d6b9586b3cf83360bdee817b480b13519ed37a5  295600  libglucose.dylib
+  ddb542404bab86bda9b63f6134d29f3ad995f1e348b7b69ff2fd54fd4c0ca30e  1165440  liblingeling.dylib
+  b248a0b31dc7dffd5dc6773dd488f431ebcb98545dfb5aef3690be1e4911259b  228080  libminisat.dylib
+  418d6b18ea09fe025a70d33d5ec60fb44ea6403ab031ee11fcba377e26029669  143688  libminisatprover.dylib
