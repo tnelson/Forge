@@ -1078,8 +1078,10 @@
 
           (define new-state 
             (let ([old-state (get-state run)])
+              ; Default for target-oriented: CaDiCaL, else PMaxSAT4J
+              ; Default for normal mode: Glucose, else SAT4J
               (state-set-option (state-set-option old-state 'backend 'pardinus)
-                                'solver 'TargetSATSolver)))
+                                'solver 'default)))
           (define new-preds
             (if (equal? compare 'compare)
                 (Run-spec-preds (Run-run-spec run))

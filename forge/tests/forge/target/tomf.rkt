@@ -29,6 +29,12 @@
                  (length (hash-ref an-instance (first req)))
                  (format "size of ~a as expected for instance ~a (of ~a to be checked) of ~a" (first req) idx (length list-of-reqs) test-name)))))
 
+; A predicate for either-or alternatives
+(define (card-matches? list-of-reqs an-instance)
+  (and (hash? an-instance)
+       (for/and ([req list-of-reqs])
+         (equal? (second req) (length (hash-ref an-instance (first req)))))))
+
 (define (same-card relname)
   (define history (box #f))
   (lambda (test-name an-instance idx)
@@ -196,14 +202,16 @@
                  #:checkers [(card-checker '((Node 3)
                                              (edges 9)))
                              (lambda (test-name an-instance idx)
-                               (or
-                                ; Various ways of differing by one boolean:
-                                ;   * lose an edge 
-                                ((card-checker '((Node 3)
-                                                 (edges 8))) test-name an-instance idx)
-                                ;   * add a node, same edges
-                                ((card-checker '((Node 4)
-                                                 (edges 9))) test-name an-instance idx)))])
+                               (check-true
+                                (or
+                                 ; Various ways of differing by one boolean:
+                                 ;   * lose an edge
+                                 (card-matches? '((Node 3)
+                                                  (edges 8)) an-instance)
+                                 ;   * add a node, same edges
+                                 (card-matches? '((Node 4)
+                                                  (edges 9)) an-instance))
+                                (format "instance ~a of ~a has 3 Node and 8 edges, or 4 Node and 9 edges" idx test-name)))])
 
 
 ; Just confirm that named-instance version runs

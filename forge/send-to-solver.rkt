@@ -346,7 +346,7 @@
   ; Confirm that if the user is invoking a custom solver, that custom solver exists
   (define solver-opt (get-option run-spec 'solver))
   
-  ; Use Glucose (or PMaxSAT4J, if target-oriented) as the default if its native library is present.
+  ; Use Glucose (or CaDiCaL, if target-oriented) as the default if its native library is present.
   (define (resolve-default-solver) : Symbol
     (define choice
       (cond [(equal? 'target (get-option run-spec 'problem_type))
