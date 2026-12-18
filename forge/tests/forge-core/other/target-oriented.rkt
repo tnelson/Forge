@@ -193,7 +193,7 @@
 (@check-equal? (first-v f6_i5_min) -16)
 
 ; Invalid targets = Forge error 
-(@check-exn #rx"Expected a partial instance as the target, or an integer-valued expression to optimize, but got \\(some Node\\)"
+(@check-exn #rx"Expected a partial instance target, or an integer-valued expression to optimize, but got \\(some Node\\)"
             (lambda () (run bad_formula #:target (some Node)) (void)))
 (@check-exn #rx"Could not treat edges as an integer expression. Expected arity 1, got arity 2"
             (lambda () (run bad_arity #:target edges) (void)))

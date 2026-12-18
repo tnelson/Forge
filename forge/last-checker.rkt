@@ -914,6 +914,17 @@
 ; Integer-expressions
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
+(define (check-sum-of-non-integers sum-expr child child-type)
+  (define types (string-join (map (lambda (t) (string-join (map symbol->string t) "->")) child-type) ", "))
+  (define shown (string-trim (deparse child)))
+  (if (get-annotation (node-info sum-expr) 'automatic-int-conversion)
+      (raise-forge-error
+       #:msg (format "~a is used as an integer, but it cannot contain integers (possible types: ~a)." shown types)
+       #:context child)
+      (raise-forge-warning
+       #:msg (format "sum[~a] is always 0: ~a cannot contain integers (possible types: ~a)." shown shown types)
+       #:context child)))
+
 ; Walk any integer-expressions, seeking bad literal values etc.
 (define/contract (checkInt-uncached run-or-state expr quantvars checker-hash)
   (@-> (or/c Run? State? Run-spec?)
@@ -935,7 +946,13 @@
        (cond [(node/int? child)
               (checkInt run-or-state child quantvars checker-hash)]
              [(node/expr? child)
-              (expression-type-type (checkExpression run-or-state child quantvars checker-hash))]
+              (define child-type (expression-type-type (checkExpression run-or-state child quantvars checker-hash)))
+              ; Summing a set that cannot contain integers is an error, as in Alloy. 
+              ; Semantically, such a sum evaluates to 0. 
+              (when (and (node/int/op-on-exprs/sum? expr)
+                         (pair? child-type)
+                         (not (member '(Int) child-type)))
+                (check-sum-of-non-integers expr child child-type))]
              [else (void)]))]
     [(? node/int/sum-quant?)
      ; Sum "quantifier": descend into children (one int-expr, multiple decl domains)
