@@ -131,6 +131,9 @@ jobs:
 
     - name: Run native solver tests through Forge
       shell: bash
+      # Don't use the solve cache for native-library smoke tests. 
+      env:
+        FORGE_SOLVE_CACHE: 'off'
       run: |
         for solver in glucose; do
           echo "== test_native_solvers_${solver}.frg"

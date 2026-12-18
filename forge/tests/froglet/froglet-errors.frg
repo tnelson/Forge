@@ -39,7 +39,7 @@ test expect {
 
   /////////////////////////////////////////////////////////////////////////////
   // We currently trust *Racket*'s arity errors when a model gives the wrong number 
-  // of arguments to a helper predicate. 
+  // of arguments to the built-in `reachable`. 
   // These should not be caught by `is forge_error`; to avoid regressions, we're going to keep 
   // that satisfied only by actual raise-forge-error errors. Instead, see tests/error/main.rkt. 
 
@@ -47,8 +47,8 @@ test expect {
   //   reach4: {all n: Node | reachable[n.next]} is forge_error "expected: at least 2"
   // If only 2 are given, the reachable *procedure* will throw this error.
   //   reach2plus: {some n1, n2: Node | reachable[n1, n2]} is forge_error "reachable predicate expected at least three arguments"
-  // Check that user-defined helper predicates (not just internally defined helpers) give this error, too
-  //   helper_arity: {some n: Node | helper[n]} is forge_error "expected: 2"
+  // User-defined helper predicates give a Forge error for the wrong number of arguments
+  helper_arity: {some n: Node | helper[n]} is forge_error "Predicate helper takes 2 arguments \(n1, n2\), but was given 1"
 
   // Check order of error production. weights[n2] desugars to n2.weights.
   forgot_start_of_chain_left: {some n1,n2: Node | weights[n2] = 0} is forge_error "Left-hand side of equality was not a singleton atom"

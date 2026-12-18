@@ -13,8 +13,6 @@ TEST_check_bounds_surplus: assert {} is sat for // forge_error for
     3 Parent, 2 Child
     , 2 Int
 
-// TODO: the assert form doesn't support the regex string for `is forge_error`
-
 // This is unsatisfiable, which agrees with Alloy's behavior. 
 TEST_check_bounds_shortfall: assert {#Child = 3} is unsat for 
    2 Parent, 3 Child

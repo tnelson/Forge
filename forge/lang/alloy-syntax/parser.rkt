@@ -86,9 +86,9 @@ ParaDecls : /LEFT-PAREN-TOK @ParaDeclList? /RIGHT-PAREN-TOK
 
 ; Configure target-oriented model finding, or integer optimization (which builds on TOMF).
 ; Expect the type of targeted search, followed by the target, and then the mode (optionally).
-TOMFParams : TARGET_PI-TOK  Bounds
-           | MINIMIZE_INT-TOK NT-Block
-           | MAXIMIZE_INT-TOK NT-Block
+TOMFParams : TARGET_PI-TOK  Bounds Name?
+           | MINIMIZE_INT-TOK NT-Block Name?
+           | MAXIMIZE_INT-TOK NT-Block Name?
 
 NT-AssertDecl : /ASSERT-TOK Name? NT-Block
 NT-CmdDecl :  Name /COLON-TOK (RUN-TOK | CHECK-TOK) (QualName | NT-Block)? Scope? (/FOR-TOK Bounds)? (TOMFParams)?
@@ -104,8 +104,8 @@ Typescope : EXACTLY-TOK? Number QualName
 Const : NONE-TOK | UNIV-TOK | IDEN-TOK
       | MINUS-TOK? Number 
 
-NT-SatisfiabilityDecl : Name /COLON-TOK /ASSERT-TOK NT-Expr /IS-TOK (SAT-TOK | UNSAT-TOK | FORGE_ERROR-TOK) Scope? (/FOR-TOK Bounds)? 
-                         | /ASSERT-TOK NT-Expr /IS-TOK (SAT-TOK | UNSAT-TOK | FORGE_ERROR-TOK) Scope? (/FOR-TOK Bounds)?
+NT-SatisfiabilityDecl : Name /COLON-TOK /ASSERT-TOK NT-Expr /IS-TOK (SAT-TOK | UNSAT-TOK | FORGE_ERROR-TOK (PATH-OR-STR-TOK)?) Scope? (/FOR-TOK Bounds)? 
+                         | /ASSERT-TOK NT-Expr /IS-TOK (SAT-TOK | UNSAT-TOK | FORGE_ERROR-TOK (PATH-OR-STR-TOK)?) Scope? (/FOR-TOK Bounds)?
 
 NT-PropertyDecl : Name /COLON-TOK /ASSERT-TOK NT-Expr /IS-TOK (SUFFICIENT-TOK | NECESSARY-TOK) /FOR-TOK Name Scope? (/FOR-TOK Bounds)?
              | /ASSERT-TOK NT-Expr /IS-TOK (SUFFICIENT-TOK | NECESSARY-TOK) /FOR-TOK Name Scope? (/FOR-TOK Bounds)?
@@ -245,7 +245,7 @@ NT-Expr12  : @NT-Expr13
 NT-Expr13  : @NT-Expr14 
            | NT-Expr13 (SUBT-TOK | SUPT-TOK) NT-Expr14
 NT-Expr14  : @NT-Expr15 
-           | NT-Expr14 LEFT-SQUARE-TOK ExprList RIGHT-SQUARE-TOK
+           | NT-Expr14 LEFT-SQUARE-TOK ExprList? RIGHT-SQUARE-TOK
            | NT-Expr14 DOT-TOK NT-Expr15
 NT-Expr15  : @NT-Expr16
 NT-Expr16  : @NT-Expr17 

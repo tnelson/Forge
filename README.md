@@ -45,6 +45,10 @@ Running on the development branch, `dev`, requires `checkout dev` before install
 - The `forge/examples/` subdirectory contains a set of curated examples that can be run without reference to the Forge book or other resources. 
 - As of November 2024, the `OLD` and `Notes` subdirectories contain old code snippets and developer notes, much of which is outdated but retained for reference. We are in the process of moving these to a different respository. 
 
+## AI Use Policy 
+
+
+
 
 ## Acknowledgements 
 

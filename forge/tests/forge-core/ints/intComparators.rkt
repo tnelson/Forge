@@ -60,3 +60,15 @@
 ;           (lambda ()
 ;             (pred meow
 ;                   (= (int 5) (+ (int 3) (int 2))))))
+
+; If a unary relation can't contain integers, using it in integer position is an error or warning.
+(require (only-in rackunit check-true))
+(sig Node)
+(check-exn #rx"Node is used as an integer, but it cannot contain integers \\(possible types: Node\\)"
+           (lambda () (run implicit_node #:preds [(int> Node (int 1))])))
+(define sum-warning (open-output-string))
+(set-option! 'verbose 1)
+(parameterize ([current-error-port sum-warning])
+  (run explicit_node #:preds [(int> (sum Node) (int 1))]))
+(set-option! 'verbose 0)
+(check-true (regexp-match? #rx"sum\\[Node\\] is always 0: Node cannot contain integers" (get-output-string sum-warning)))

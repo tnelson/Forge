@@ -65,9 +65,12 @@ sig Timeslot {
   receiver: one strand,  
   data: set mesg,
 
-  -- relation is: Tick x Microtick x learned-mesg
-  -- Only one agent per tick is receiving, so always know which agent's workspace it is
-  workspace: set Timeslot -> mesg
+  -- This "workspace" is used to model decryption without risk of cycles. The 2nd "Timeslot"
+  -- component is actually for the micro-tick, not the tick. Only one agent per tick is receiving,
+  -- so always know which agent's workspace it is. 
+  -- Rather than storing learned values (which would range over all `mesg`), instead keep track of 
+  -- which Ciphertexts are opened at that microtick (narrowing the domain).
+  opened: set Timeslot -> Ciphertext
 }
 
 -- As names process received messages, they learn pieces of data
@@ -104,11 +107,19 @@ fun baseKnown[a: name]: set mesg {
     -- name knows the private keys it owns
     (KeyPairs.owners).a
     +
-    -- name knows long-term keys they are party to    
-    {d : skey | some a2 : name - a | d in getLTK[a, a2] + getLTK[a2, a] }
+    -- name knows long-term keys they are party to (this includes any self-self key, if one exists)
+    {d : skey | some a2 : name | d in getLTK[a, a2] + getLTK[a2, a] }
     +
-    -- names know their own names
-    a
+    -- names know their own names, and indeed every name
+    a + name
+}
+
+/** What the receiver in timeslot `t` can extract from the received message within microticks `ms` */
+fun extracted[t: Timeslot, ms: set Timeslot]: set mesg {
+  -- received the data in the clear in this timeslot
+  ((some ms & (Timeslot - Timeslot.next)) => t.data else (none & mesg)) +
+  -- in the plaintext of a ciphertext we've opened in this workspace window
+  ((t.opened)[ms]).plaintext 
 }
 
 /** This (large) predicate contains the vast majority of domain axioms */
@@ -121,14 +132,11 @@ pred wellformed {
 
   -- someone cannot send a message to themselves
   all m: Timeslot | m.sender not in m.receiver
+  -- likewise, no agent can send messages between two of its strands 
+  -- (this prevents cyclic knowledge justifications; the microticks only handle decryption)
+  all m: Timeslot | m.sender.agent != m.receiver.agent
 
-  -- workspace: workaround to avoid cyclic justification within just deconstructions
-  -- AGENT -> TICK -> MICRO-TICK LEARNED_SUBTERM
-  all d: mesg | all t, microt: Timeslot | let a = t.receiver.agent | d in (workspace[t])[microt] iff {
-    -- Base case:
-    -- received the data in the clear just now 
-    {d in t.data and no microt.~next}
-    or
+  all t, microt: Timeslot | let a = t.receiver.agent | {
     -- Inductive case:
     -- breaking down a ciphertext we learned *previously*, or that we've produced from 
     -- something larger this timeslot via a key we learned *previously*, or that we've 
@@ -136,56 +144,54 @@ pred wellformed {
     -- subtracting the *reflexive* transitive closure is crucial in preventing cyclic justification.
     --   Note: the baseKnown function includes an agent's private key, otherwise "prior
     --   knowledge" is empty (even of their private key!)
-    { 
-      --d not in ((a.workspace)[t])[Timeslot - microt.^next] and -- first time appearing
-      {some superterm : Ciphertext | {      
-      d in superterm.plaintext and     
-      superterm in (a.learned_times).(Timeslot - t.*next) + workspace[t][Timeslot - microt.*next] + baseKnown[a] and
-      getInv[superterm.encryptionKey] in (a.learned_times).(Timeslot - t.*next) + workspace[t][Timeslot - microt.*next] + baseKnown[a]
-    }}}
+    let prior = (a.learned_times).(Timeslot - t.*next) + extracted[t, Timeslot - microt.*next] + baseKnown[a] |
+    (t.opened)[microt] = {superterm: Ciphertext |
+      -- the encrypted term is known or derived in this moment
+      superterm in prior and
+      -- the key can be known or derived in this moment (or is generated in this moment)
+      getInv[superterm.encryptionKey] in prior + (a.generated_times).t}
   }
  
   -- names only learn information that associated strands are explicitly sent 
-  -- (start big disjunction for learned_times)
   all d: mesg | all t: Timeslot | all a: name | d->t in a.learned_times iff {
     -- they have not already learned this value
     {d not in (a.learned_times).(Timeslot - t.*next)} and 
+    {
+      -- deconstruct encrypted term 
+      -- constrain time to reception to avoid cyclic justification of knowledge. e.g.,
+      --    "I know enc(other-agent's-private-key, pubk(me)) [from below via construct]"
+      --    "I know other-agent's-private-key [from above via deconstruct]""
+      -- instead: separate the two temporally: deconstruct on recv, construct on non-reception
+      -- in that case, the cycle can't exist in the same timeslot
+      -- might think to write an accessibleSubterms function as below, except:
+      -- consider: (k1, enc(k2, enc(n1, invk(k2)), invk(k1)))
+      -- or, worse: (k1, enc(x, invk(k3)), enc(k2, enc(k3, invk(k2)), invk(k1)))
+      { t.receiver.agent = a
+        d in extracted[t, Timeslot] -- derived in any micro-tick in this (reception) timeslot
+      }   
+      or 
 
-    -- This base-case is handled in the workspace now, hence commented out:
-    --   They received a message directly containing d (may be a ciphertext)
-    { --{some m: Message | {d in m.data and t = m.sendTime and m.receiver.agent = a}}
-    --or
-    
-    -- deconstruct encrypted term 
-    -- constrain time to reception to avoid cyclic justification of knowledge. e.g.,
-    --    "I know enc(other-agent's-private-key, pubk(me)) [from below via construct]"
-    --    "I know other-agent's-private-key [from above via deconstruct]""
-    -- instead: separate the two temporally: deconstruct on recv, construct on non-reception
-    -- in that case, the cycle can't exist in the same timeslot
-    -- might think to write an accessibleSubterms function as below, except:
-    -- consider: (k1, enc(k2, enc(n1, invk(k2)), invk(k1)))
-    -- or, worse: (k1, enc(x, invk(k3)), enc(k2, enc(k3, invk(k2)), invk(k1)))
-    { t.receiver.agent = a
-      d in workspace[t][Timeslot] -- derived in any micro-tick in this (reception) timeslot
-    }   
-    or 
-    -- construct encrypted terms (only allow at NON-reception time; see above)
-    -- NOTE WELL: if ever allow an agent to send/receive at same time, need rewrite 
-    {d in Ciphertext and 
-	   d.encryptionKey in (a.learned_times).(Timeslot - t.^next) and        
-	   d.plaintext in (a.learned_times).(Timeslot - t.^next)
-     {a not in t.receiver.agent} -- non-reception
-    }
-    or 
+      -- construct encrypted terms (only allow at NON-reception time; see above)
+      -- NOTE WELL: if ever allow an agent to send/receive at same time, need rewrite 
+      {
+        d in Ciphertext and 
+        d.encryptionKey in (a.learned_times).(Timeslot - t.^next) and        
+        d.plaintext in (a.learned_times).(Timeslot - t.^next)
+        {a not in t.receiver.agent} -- non-reception
+      }
+      or 
 
-    {d in baseKnown[a]}
+      {d in baseKnown[a]}
 
-    or
-    -- This was a value generated by the name in this timeslot
-    {d in (a.generated_times).t}    
-    }} -- (end big disjunction for learned_times)
+      or
+      -- This was a value generated by the name in this timeslot
+      {d in (a.generated_times).t}    
+    } -- (end big disjunction for learned_times)      
+  } 
   
-  -- If you generate something, you do it once only
+  -- If you generate something, you do it once only. this is implied by the learned_times and 
+  -- generation rules when `next is linear`, but keeping this constraint as a fallback in case
+  -- `next is linear` is accidentally left out somewhere.
   all a: name | all d: text | lone t: Timeslot | d in (a.generated_times).t
 
   -- Messages comprise only values known by the sender
@@ -205,11 +211,8 @@ pred wellformed {
   all privKey: PrivateKey | {one pubKey: PublicKey | privKey->pubKey in KeyPairs.pairs} -- uniqueness re: pairing
   all priv1: PrivateKey | all priv2: PrivateKey - priv1 | all pub: PublicKey | priv1->pub in KeyPairs.pairs implies priv2->pub not in KeyPairs.pairs
 
-  -- Private keys are disjoint with respect to ownership
-  all a1, a2: name | { 
-    (some KeyPairs.owners.a1 and a1 != a2) implies 
-      (KeyPairs.owners.a1 != KeyPairs.owners.a2)
-  }
+  -- a name has at most one private key
+  all a: name | lone KeyPairs.owners.a
 
 
   -- at most one long-term key per (ordered) pair of names
@@ -220,17 +223,6 @@ pred wellformed {
 
   -- The Attacker agent is represented by the attacker strand
   AttackerStrand.agent = Attacker
-
-/*
-  -- If one agent has a key, it is different from any other agent's key
-  all a1, a2: name | { 
-    (some KeyPairs.owners.a1 and a1 != a2) implies 
-      (KeyPairs.owners.a1 != KeyPairs.owners.a2)
-  }
-
-  -- private key ownership is unique 
-  all p: PrivateKey | one p.(KeyPairs.owners) 
-*/
 
   -- generation only of text and keys, not complex terms
   --  furthermore, only generate if unknown
@@ -301,14 +293,3 @@ pred strand_agent_learns[learner: strand, s: strand, d: mesg] {
     supers + 
     supers.^(plaintext & (openable -> mesg))
 }*/
-
-/*
--- This is the example of where narrowing would be useful; it currently causes
--- an error in last-checker (necessarily empty join on a side of an ITE that isn't
--- really used).  January 2024
-run {
-  some pub: PublicKey | {
-      some getInv[pub]
-  }
-}
-*/

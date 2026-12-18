@@ -2,6 +2,7 @@
 
 (require racket/runtime-path
          racket/class
+         (only-in racket/port copy-port)
          (only-in forge/shared port-echo))
 
 (provide server%)
@@ -20,6 +21,8 @@
     [init-field name initializer]
 
     (define-values (cust server out in err) (values #f #f #f #f #f))
+    ; The write end of the buffer that err (defined above) reads from.
+    (define err-buffer-out #f)
     (super-new)
 
     ; Returns true if the server has been initialized.
@@ -47,7 +50,12 @@
         (parameterize ([current-custodian cust]
                        [current-subprocess-custodian-mode 'kill])
           (define-values (p p-out p-in p-err) (initializer))
-          (set!-values (server out in err) (values p p-out p-in p-err))
+          ; Create a separate thread to drain stderr from the solver process.
+          ; (Without this, a full OS pipe would block Forge.)
+          (define-values (buffer-in buffer-out) (make-pipe #f))
+          (thread (lambda () (copy-port p-err buffer-out) (close-output-port buffer-out)))
+          (set! err-buffer-out buffer-out)
+          (set!-values (server out in err) (values p p-out p-in buffer-in))
           (void))))
 
     ; Shuts down the current process, if any.
@@ -55,6 +63,9 @@
       (when (initialized?) 
         (subprocess-kill server #t)
         (custodian-shutdown-all cust)
+        ; The drain thread is done. Report EOF to readers of the buffer.
+        (close-output-port err-buffer-out)
+        (set! err-buffer-out #f)
         (set!-values (cust server out in err) (values #f #f #f #f #f))))
 
     ; Returns the standard output port (which is an input-port?) 

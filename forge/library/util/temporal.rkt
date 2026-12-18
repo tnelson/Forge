@@ -18,14 +18,14 @@
 (define-syntax (repeat_next_state stx)
   (syntax-case stx ()
     [_ (quasisyntax/loc stx (build-repeater #,(build-source-location stx)
-                                            (lambda (x) (next_state x))
+                                            (lambda (x) #,(quasisyntax/loc stx (next_state x)))
                                             'repeat_next_state
                                             node/formula?))]))
 
 (define-syntax (repeat_prime stx)
   (syntax-case stx ()
     [_ (quasisyntax/loc stx (build-repeater #,(build-source-location stx)
-                                            (lambda (x) (prime x))
+                                            (lambda (x) #,(quasisyntax/loc stx (prime x)))
                                             'repeat_prime
                                             node/expr?))]))
 
