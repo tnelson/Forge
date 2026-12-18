@@ -613,16 +613,24 @@
               [(or (Inst? target-pi-or-int)
                    (hash? target-pi-or-int))
                (values target-pi-or-int run-bounds run-preds)]
-              [(node/int? target-pi-or-int)
+              ; Allow relational expressions that could become integers.
+              [(or (node/int? target-pi-or-int)
+                   (node/expr? target-pi-or-int))
                ; curr-state should be a box. But that would be a wide-ranging change,
                ; so instead provide a getter lambda so call-by-value works for us.
-               (build-int-opt-gadget target-pi-or-int run-scope run-bounds run-preds
+               (build-int-opt-gadget (expr->intexpr/maybe target-pi-or-int #:op 'target
+                                                          #:info (node-info target-pi-or-int))
+                                     run-scope run-bounds run-preds
                                      (lambda () (unbox gadget-state))
                                      (lambda (s) (set-box! gadget-state s))
                                      state-add-sig state-add-relation)]
               [else
-               (raise-forge-error #:msg (format "Unexpected target type: ~a" target-pi-or-int)
-                                  #:context name)])
+               (raise-forge-error #:msg (format "Expected a partial instance target, or an integer-valued expression to optimize, but got ~a (~a)."
+                                                (if (node? target-pi-or-int) (deparse target-pi-or-int) target-pi-or-int)
+                                                (pretty-type-of target-pi-or-int))
+                                  #:context (if (node? target-pi-or-int)
+                                                target-pi-or-int
+                                                #,(build-source-location stx)))])
             (values #f run-bounds run-preds)))
          
          (define run-target

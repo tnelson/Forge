@@ -177,3 +177,23 @@
 (@check-equal? (edge-counts d_inst 1) '(4))
 (run d_int #:scope ([Node 2 2]) #:target (card edges))
 (@check-equal? (edge-counts d_int 1) '(0))
+
+; Run bounds don't get dropped (e.g., #Int = k, affecting bitwidth)
+(sig S #:one)
+(relation v (S Int))
+(inst v3 (= S (atom 'S0)) (= v (-> (atom 'S0) (sing (int 3)))))
+(inst i3 (int= (card Int) (int 3)))
+(define (first-v name)
+  (cadr (first (hash-ref (first (Sat-instances ((forge:make-model-generator (forge:get-result name) 'next)))) 'v))))
+(run f6_v3 #:preds [(one (join S v))] #:bounds [v3] #:target (join S v) #:target-distance close_noretarget)
+(@check-equal? (first-v f6_v3) 3)
+(run f6_i3_max #:preds [(one (join S v))] #:bounds [i3] #:target (join S v) #:target-distance far_noretarget)
+(@check-equal? (first-v f6_i3_max) 3)
+(run f6_i5_min #:preds [(one (join S v))] #:bounds [(int= (card Int) (int 5))] #:target (join S v) #:target-distance close_noretarget)
+(@check-equal? (first-v f6_i5_min) -16)
+
+; Invalid targets = Forge error 
+(@check-exn #rx"Expected a partial instance as the target, or an integer-valued expression to optimize, but got \\(some Node\\)"
+            (lambda () (run bad_formula #:target (some Node)) (void)))
+(@check-exn #rx"Could not treat edges as an integer expression. Expected arity 1, got arity 2"
+            (lambda () (run bad_arity #:target edges) (void)))

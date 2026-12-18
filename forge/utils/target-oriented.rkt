@@ -148,40 +148,19 @@
   ; generate bounds on the helper relations. We get this from the scope,
   ; but this might be either a Scope struct or a list of size lists.
   ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-  (define-values (bitwidth found?)
-    (cond [(Scope? run-scope)
-           (values (or (Scope-bitwidth run-scope) DEFAULT-BITWIDTH) #t)]
-          [(list? run-scope)
-           (for/fold : (Values Nonnegative-Integer Boolean)
-                     ([bw : Nonnegative-Integer DEFAULT-BITWIDTH]
-                      [found? : Boolean #f])
-                     ([sc : Any run-scope])
-             (cond [(and (list? sc)
-                         (equal? Int (first sc))
-                         (equal? (length sc) 2))
-                    (values (assert (second sc) exact-nonnegative-integer?) #t)]
-                   [(and (list? sc)
-                         (equal? Int (first sc))
-                         (equal? (length sc) 3))
-                    (values (assert (third sc) exact-nonnegative-integer?) #t)]
-                   [(and (list? sc) (equal? Int (first sc)))
-                    (raise-forge-error #:msg (format "Unexpected scope-list format: ~a~n" sc)
-                                       #:context #f)]
-                   [else (if found?
-                             (values bw #t)
-                             (values DEFAULT-BITWIDTH #f))]))]
-          [else
-           (raise-forge-error #:msg (format "Unexpected scope format: ~a~n" run-scope)
-                              #:context #f)]))
-
-  (define num-ints : Integer (assert (expt 2 bitwidth) exact-integer?))
-  (define min-int : Integer (@- (quotient num-ints 2)))
-  (define max-int : Integer (@- (quotient num-ints 2) 1))
-
+  ; To be combined with (and after) the run's original bounds, if any. 
+  ; This is important so that the scope is reliable, even if set within an inst as #N = k. 
   (define __OPT_K_INST : Inst
-    (make-inst
-     (list (bind-k-helper-atom min-int max-int)
-           (bind-opt-k-helper min-int max-int))))
+    (Inst
+     (lambda ([scope : Scope] [bound : Bound])
+       (define bitwidth : Nonnegative-Integer (or (Scope-bitwidth scope) DEFAULT-BITWIDTH))
+       (define num-ints : Integer (assert (expt 2 bitwidth) exact-integer?))
+       (define min-int : Integer (@- (quotient num-ints 2)))
+       (define max-int : Integer (@- (quotient num-ints 2) 1))
+       ((Inst-func (make-inst
+                    (list (bind-k-helper-atom min-int max-int)
+                          (bind-opt-k-helper min-int max-int))))
+        scope bound))))
 
   ; ...will be the result of looking up the given-int-expr's value in the __OPT_K_HELPER table.
   ; Convert given-int-expr (node/int) to a relational expression via sing/func
@@ -192,9 +171,7 @@
   (values
    ; the target, in hash-instance format
    (hash '__OPT_K_COUNT_SET '())
-   ; the augmented relational bounds
-   (if (Inst? run-bounds)
-       (make-inst (list __OPT_K_INST run-bounds))
-       __OPT_K_INST)
+   ; the augmented relational bounds (with the run's own bounds applied first)
+   (make-inst (append (flatten (list run-bounds)) (list __OPT_K_INST)))
    ; the augmented constraint set
    (cons __OPT_K_WELLFORMED run-preds)))
