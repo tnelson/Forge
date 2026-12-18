@@ -106,3 +106,47 @@
 (define target-inst (first (Sat-instances target-soln)))
 (@check-equal? (hash-ref target-inst 'Node) empty)
 (@check-equal? (hash-ref target-inst 'edges) empty)
+
+; Invalid #:target-distance values are Forge errors
+(@check-exn #rx"Unknown target distance \\(quote far_noretarget\\).*Write the mode without a quote: #:target-distance far_noretarget"
+            (lambda ()
+              (run quoted_mode #:scope ([Node 3]) #:target (hash 'Node '()) #:target-distance 'far_noretarget)
+              (void)))
+(@check-exn #rx"Unknown target distance farthest; expected one of: close_noretarget far_noretarget close_retarget far_retarget hamming_cover"
+            (lambda ()
+              (run unknown_mode #:scope ([Node 3]) #:target (hash 'Node '()) #:target-distance farthest)
+              (void)))
+
+; Test "trivial" problems, where just bounds are enough.
+(set-option! 'solver 'CaDiCaL)
+(define two-nodes '((Node0) (Node1)))
+(define all-edges '((Node0 Node0) (Node0 Node1) (Node1 Node0) (Node1 Node1)))
+(define swap-edges '((Node0 Node1) (Node1 Node0)))
+(define-syntax-rule (first-answer run-form name)
+  (let ([err (open-output-string)])
+    (define answer
+      (parameterize ([current-error-port err])
+        run-form
+        ((forge:make-model-generator (forge:get-result name) 'next))))
+    (values answer (get-output-string err))))
+(define (edges-of answer) (list->set (hash-ref (first (Sat-instances answer)) 'edges)))
+
+(define-values (close-answer close-err)
+  (first-answer (run t_close #:scope ([Node 2 2]) #:target (hash 'Node two-nodes 'edges swap-edges) #:target-distance close_noretarget) t_close))
+(@check-true (forge:Sat? close-answer))
+(@check-equal? (edges-of close-answer) (list->set swap-edges))
+(@check-false (regexp-match? #rx"is not chosen by" close-err))
+
+(define-values (far-answer far-err)
+  (first-answer (run t_far #:scope ([Node 2 2]) #:target (hash 'Node two-nodes 'edges '()) #:target-distance far_noretarget) t_far))
+(@check-equal? (edges-of far-answer) (list->set all-edges))
+
+(define-values (far-re-answer far-re-err)
+  (first-answer (run t_far_re #:scope ([Node 2 2]) #:target (hash 'Node two-nodes 'edges '()) #:target-distance far_retarget) t_far_re))
+(@check-equal? (edges-of far-re-answer) (list->set all-edges))
+(@check-regexp-match #rx"the second instance is not chosen by far_retarget" far-re-err)
+
+; Test trivial _unsat_
+(define-values (unsat-answer unsat-err)
+  (first-answer (run t_unsat #:preds [(no Node)] #:scope ([Node 2 2]) #:target (hash 'Node two-nodes 'edges '()) #:target-distance close_noretarget) t_unsat))
+(@check-false (forge:Sat? unsat-answer))

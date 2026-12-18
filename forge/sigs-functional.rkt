@@ -809,6 +809,15 @@
 
       
   
+  (when (and target (not ((hash-ref option-types 'target_mode) (Target-distance target))))
+    (define d (Target-distance target))
+    (raise-forge-error
+     #:msg (format "Unknown target distance ~a; expected ~a.~a" d (hash-ref option-types-names 'target_mode)
+                   (if (and (list? d) (equal? (length d) 2) (eq? (first d) 'quote))
+                       (format " Write the mode without a quote: #:target-distance ~a" (second d))
+                       ""))
+     #:context command))
+
   (define cleaned-target
     (cond [(and target (Inst? (Target-target target)))
            ; Rebuild as a hash-based instance

@@ -249,6 +249,8 @@
     ;; Bad enum member 
     (list "bad_option_enum.frg" #rx"requires one of")
     (list "target-wrong-solver.frg" #rx"target-wrong-solver.frg:8:[^\n]*option problem_type target requires the CaDiCaL or PMaxSAT4J solver, but option solver was SAT4J")
+    (list "target-outside-bounds-lower.frg" #rx"target-outside-bounds-lower.frg:7:[^\n]*The target for Node does not fit the bounds given. The bounds require `Node1, `Node2, which the target excludes")
+    (list "target-outside-bounds-atom.frg" #rx"target-outside-bounds-atom.frg:7:[^\n]*The target for Node does not fit the bounds given. The target contains `Node2, which the bounds exclude")
     (list "field-too-large-for-solver.frg" #rx"field-too-large-for-solver.frg:8:[^\n]*Field queens of Board has arity 4, with 261 atoms \\(including integers\\) in this run. The solver supports arity 4 only up to 215 atoms in total")
     (list "quant-over-set.frg" #rx"quant-over-set.frg:7:10.*Unsupported use of `set` in the declaration of X.*effectively existential")
     (list "paren-application.frg" #rx"paren-application.frg:5:31.*use square brackets: p\\[x\\], not p\\(x\\)")
@@ -261,25 +263,26 @@
 
 (define (run-error-tests registry)
   (printf "Error Tester: running ~s tests~n" (length registry))
-  (for/and ((test+pred* (in-list registry)))
+  (flush-output)
+  ; One Rackunit test-case per file (one failure won't stop later files)
+  (for/list ((test+pred* (in-list registry)))
     (define test-name (car test+pred*))
     (define pred (cadr test+pred*))
-    (printf "run test: ~a~n" test-name)
-    
-    
-    (with-check-info*
-      (list (make-check-name test-name))
-      (lambda ()
-        (check-exn pred (lambda ()
-                          (define mocked-stderr (open-output-string))
-                          (parameterize ([current-error-port mocked-stderr])
-                            ; run test-name, and if a non-exception was raised, raise it as a user-error
-                            (re-raise-strings (run-error-test test-name))
-                            ; If we reach this point, no exception was raised. Thus, look in mocked stderr
-                            (re-raise-strings (raise (get-output-string mocked-stderr)))
-                            ; will also fail b/c not exception
-                            )))))
-    (void)))
+    (test-case test-name
+      (with-check-info*
+        (list (make-check-name test-name))
+        (lambda ()
+          (check-exn pred (lambda ()
+                            (define mocked-stderr (open-output-string))
+                            ; Discard stdout
+                            (parameterize ([current-error-port mocked-stderr]
+                                           [current-output-port (open-output-nowhere)])
+                              ; run test-name, and if a non-exception was raised, raise it as a user-error
+                              (re-raise-strings (run-error-test test-name))
+                              ; If we reach this point, no exception was raised. Thus, look in mocked stderr
+                              (re-raise-strings (raise (get-output-string mocked-stderr)))
+                              ; will also fail b/c not exception
+                              ))))))))
 
 
 (define (run-error-test test-name)
@@ -300,8 +303,7 @@
   (unless (zero?
             (run-tests
               (test-suite "error/main.rkt"
-                (test-case "error tests"
-                  (run-error-tests REGISTRY)))))
+                (run-error-tests REGISTRY))))
     (exit 1)))
 
 
