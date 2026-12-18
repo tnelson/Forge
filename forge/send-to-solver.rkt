@@ -502,7 +502,7 @@
   (: get-next-model/warn (-> String (U Sat Unsat Unknown)))
   (define (get-next-model/warn mode)
     (define result (get-next-model mode))
-    (when (and (memq target-distance '(close_retarget far_retarget hamming_cover))
+    (when (and (eq? target-distance 'hamming_cover)
                (Sat? result)
                (let ([md (Sat-metadata result)]) (and (list? md) (member '(trivial true) md))))
       (raise-forge-warning

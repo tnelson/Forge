@@ -1,6 +1,6 @@
 native solver libraries for linux-x86_64
-built (UTC):      2026-12-17T15:34:53Z
-pardinus commit:  802a28b86862697f5e1a62b95fb3c80a5a5b5844 (tracked files: clean)
+built (UTC):      2026-12-18T15:12:28Z
+pardinus commit:  0c285c8ceee53312f55e29c66ecd41245f6e8024 (tracked files: clean)
 base image:       ubuntu:20.04@sha256:8feb4d8ca5354def3d8fce243717141ce31e2c428701f6682bd2fafe15388214
 builder image:    pardinus-native-builder:eeae0a1272ab-x86_64
 build OS:         Ubuntu 20.04.6 LTS, glibc 2.31
@@ -25,7 +25,7 @@ pinned sources (sources.lock):
   jdk-jni-md-windows  sha256  dbf96659c4c840b15ef40237db0c65657eca7a70904225fc984deb38999df515  jni_md.h
 
 libraries (sha256, bytes, name):
-  85794a6466a402ee2bbaf194c9b932fa54ba688ea1e25642e4da9c9bf0a1e76a  2107712  libcadical.so
+  61e8f58821fae903635a93d3af2c77eb7bce0611818df73b23da20f4959e01aa  2107712  libcadical.so
   eae6f39c9ada9bec588fcab61b7dc9ec301b089c0b09df5a2c64cae221721b9f  1909288  libglucose.so
   3a38b9a62cf43e446dc2003f61512fcd076ba7a9e3d06266fba2984ed2db10ae  616120  liblingeling.so
   9ed5d685d138dda1aabe1a13e0885534130a7d6b4a792b913f97d71eb836f71e  1873784  libminisat.so

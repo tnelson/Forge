@@ -1,6 +1,6 @@
 native solver libraries for macos
-built (UTC):        2026-12-17T15:37:52Z
-pardinus commit:    802a28b86862697f5e1a62b95fb3c80a5a5b5844 (tracked files: clean)
+built (UTC):        2026-12-18T15:15:24Z
+pardinus commit:    0c285c8ceee53312f55e29c66ecd41245f6e8024 (tracked files: clean)
 build host:         macOS 27.2.1, arm64
 xcode:              
 compiler:           Apple clang version 21.0.0 (clang-2100.4.1.1)
@@ -25,7 +25,7 @@ pinned sources (sources.lock):
   jdk-jni-md-windows  sha256  dbf96659c4c840b15ef40237db0c65657eca7a70904225fc984deb38999df515  jni_md.h
 
 libraries (sha256, bytes, name):
-  e91f268f884380ee6664cb6f2fb961fca920f1a741d395fe79ad6b2087c96170  3117792  libcadical.dylib
+  e39d19423ddb508d0d7f1e61b078d59e86d447bd19b5dec479df91116b5786ce  3117792  libcadical.dylib
   3ebc59877e1b332a30ecd3632d6b9586b3cf83360bdee817b480b13519ed37a5  295600  libglucose.dylib
   ddb542404bab86bda9b63f6134d29f3ad995f1e348b7b69ff2fd54fd4c0ca30e  1165440  liblingeling.dylib
   b248a0b31dc7dffd5dc6773dd488f431ebcb98545dfb5aef3690be1e4911259b  228080  libminisat.dylib

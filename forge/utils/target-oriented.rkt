@@ -102,9 +102,7 @@
   ; Step 1: set up the fixed helper relations and prepare to build bounds.
   ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-  ; Because the notion of the "state" is so entangled with the run pipeline, we'll
-  ; enable these helper relations permanently as soon as Forge processes _one_ of
-  ; these integer-optimization commands. This isn't ideal.
+  ; The helper sigs/relations are kept local to this specific run.
 
   ; The full set of possible helper atoms
   (define __K_HELPER_ATOM : Sig

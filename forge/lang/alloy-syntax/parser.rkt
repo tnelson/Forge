@@ -86,9 +86,9 @@ ParaDecls : /LEFT-PAREN-TOK @ParaDeclList? /RIGHT-PAREN-TOK
 
 ; Configure target-oriented model finding, or integer optimization (which builds on TOMF).
 ; Expect the type of targeted search, followed by the target, and then the mode (optionally).
-TOMFParams : TARGET_PI-TOK  Bounds
-           | MINIMIZE_INT-TOK NT-Block
-           | MAXIMIZE_INT-TOK NT-Block
+TOMFParams : TARGET_PI-TOK  Bounds Name?
+           | MINIMIZE_INT-TOK NT-Block Name?
+           | MAXIMIZE_INT-TOK NT-Block Name?
 
 NT-AssertDecl : /ASSERT-TOK Name? NT-Block
 NT-CmdDecl :  Name /COLON-TOK (RUN-TOK | CHECK-TOK) (QualName | NT-Block)? Scope? (/FOR-TOK Bounds)? (TOMFParams)?

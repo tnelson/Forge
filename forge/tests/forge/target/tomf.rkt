@@ -228,6 +228,61 @@
                  #:checkers [(card-checker '((Node 2)
                                              (edges 4)))]) 
 
+;  Check: modes given in run command change target mode for the run.
+(run-target-test #:file-name "tomf.frg"
+                 #:run-name tomf_test_sfx_far_noretarget_noNode
+                 #:checkers [(card-checker '((Node 2)))
+                             (card-checker '((Node 2)))])
+(run-target-test #:file-name "tomf.frg"
+                 #:run-name tomf_test_sfx_far_noretarget_named
+                 #:checkers [(card-checker '((Node 2)))
+                             (card-checker '((Node 2)))])
+(run-target-test #:file-name "tomf.frg"
+                 #:run-name tomf_test_sfx_close_retarget_noNode
+                 #:checkers [(card-checker '((Node 0)))
+                             (card-checker '((Node 1)))])
+
+; second instance is at max distance
+(run-target-test #:file-name "tomf.frg"
+                 #:run-name tomf_test_sfx_far_retarget_noNode
+                 #:checkers [(card-checker '((Node 2)))
+                             (card-checker '((Node 2) (edges 4)))])
+
+; If target_mode option exists, it applies to target_pi runs, overridden by run-level
+(run-target-test #:file-name "tomf.frg"
+                 #:run-name tomf_test_opt_far_noretarget_noNode
+                 #:checkers [(card-checker '((Node 2)))
+                             (card-checker '((Node 2)))])
+(run-target-test #:file-name "tomf.frg"
+                 #:run-name tomf_test_opt_overridden_noNode
+                 #:checkers [(card-checker '((Node 0)))
+                             (card-checker '((Node 1)))])
+
+; Cannot use target_mode if minimize_int
+(run-target-test #:file-name "tomf.frg"
+                 #:run-name tomf_test_opt_far_minimize_numNode
+                 #:checkers [(card-checker '((Node 0)))])
+
+; A target on a check will steer the counterexample.
+(run-target-test #:file-name "tomf.frg"
+                 #:run-name tomf_test_check_close_noNode
+                 #:checkers [(card-checker '((Node 2)))
+                             (card-checker '((Node 2)))])
+(run-target-test #:file-name "tomf.frg"
+                 #:run-name tomf_test_check_minimize_numNode
+                 #:checkers [(card-checker '((Node 2)))
+                             (card-checker '((Node 2)))])
+
+; Re-running after an int-optimization run won't carry the "gadget" relations used for int-opt encoding.
+(define (no-int-helpers test-name an-instance idx)
+  (for ([r '(__K_HELPER_ATOM __OPT_K_COUNT_SET __OPT_K_HELPER)])
+    (check-true (not (hash-has-key? an-instance r))
+                (format "~a absent from instance ~a of ~a" r idx test-name))))
+(run-target-test #:file-name "tomf.frg"
+                 #:run-name tomf_test_after_int_noNode
+                 #:checkers [no-int-helpers
+                             no-int-helpers])
+
 
 
 

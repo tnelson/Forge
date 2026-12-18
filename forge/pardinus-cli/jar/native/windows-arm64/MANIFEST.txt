@@ -1,6 +1,6 @@
 native solver libraries for windows-arm64
-built (UTC):      2026-12-17T15:36:50Z
-pardinus commit:  802a28b86862697f5e1a62b95fb3c80a5a5b5844 (tracked files: clean)
+built (UTC):      2026-12-18T15:14:23Z
+pardinus commit:  0c285c8ceee53312f55e29c66ecd41245f6e8024 (tracked files: clean)
 base image:       ubuntu:22.04@sha256:076e7bf82319619f28dd0aa9c02ab34b055ad37100395b4f49a2ffba04fb5e11
 builder image:    pardinus-windows-builder:67e27bddb5b9-aarch64
 build OS:         Ubuntu 22.04.5 LTS, aarch64
@@ -21,7 +21,7 @@ pinned sources (sources.lock):
   jdk-jni-md-windows  sha256  dbf96659c4c840b15ef40237db0c65657eca7a70904225fc984deb38999df515  jni_md.h
 
 libraries (sha256, bytes, name):
-  531ffa5b4206d83e3391acb3bed0b2b64a92c69889b2836293ad9eeed53e5d5c  2110464  cadical.dll
+  02eafa9121b9016f4daa6f7c2ffcf254805b2700ee66e1c8a7fb9b900f9937d4  2110464  cadical.dll
   03b3cebafc069d992fd1ce5595a7811cd2a495dc583a88625d3b27df672b2c48  466944  glucose.dll
   2a2e362620cd68b101c74d507384c390d89451671656a918347e95ed977ea6b3  577536  lingeling.dll
   9c971e4f9f17c43665ba3ff9c7e012bdb24f8c0f9289b1e2bf4168ab646e3598  442880  minisat.dll

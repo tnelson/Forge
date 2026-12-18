@@ -144,9 +144,36 @@
 (define-values (far-re-answer far-re-err)
   (first-answer (run t_far_re #:scope ([Node 2 2]) #:target (hash 'Node two-nodes 'edges '()) #:target-distance far_retarget) t_far_re))
 (@check-equal? (edges-of far-re-answer) (list->set all-edges))
-(@check-regexp-match #rx"the second instance is not chosen by far_retarget" far-re-err)
+(@check-false (regexp-match? #rx"is not chosen by" far-re-err))
 
 ; Test trivial _unsat_
 (define-values (unsat-answer unsat-err)
   (first-answer (run t_unsat #:preds [(no Node)] #:scope ([Node 2 2]) #:target (hash 'Node two-nodes 'edges '()) #:target-distance close_noretarget) t_unsat))
 (@check-false (forge:Sat? unsat-answer))
+
+; If the run is untargeted, retargeting anchors on the first instance. 
+; This applies even for "trivial" problems, where bounds alone suffice to get SAT.
+(define (edge-counts name k)
+  (define gen (forge:make-model-generator (forge:get-result name) 'next))
+  (for/list ([_ (in-range k)]) (length (hash-ref (first (Sat-instances (gen))) 'edges))))
+(set-option! 'target_mode 'close_noretarget)
+(run u_close #:scope ([Node 2 2]))
+(@check-equal? (edge-counts u_close 3) '(0 1 1))
+(set-option! 'target_mode 'far_noretarget)
+(run u_far #:scope ([Node 2 2]))
+(@check-equal? (edge-counts u_far 3) '(0 4 3))
+(set-option! 'target_mode 'close_retarget)
+(run u_close_re #:scope ([Node 2 2]))
+(define u-re-err (open-output-string))
+(@check-equal? (parameterize ([current-error-port u-re-err]) (edge-counts u_close_re 2)) '(0 1))
+(@check-false (regexp-match? #rx"is not chosen by" (get-output-string u-re-err)))
+
+(run t_far_re2 #:scope ([Node 2 2]) #:target (hash 'Node two-nodes 'edges '()) #:target-distance far_retarget)
+(@check-equal? (edge-counts t_far_re2 2) '(4 0))
+
+; Without #:target-distance, defaults (target_mode from option, int minimized) 
+(set-option! 'target_mode 'far_noretarget)
+(run d_inst #:scope ([Node 2 2]) #:target (hash 'Node two-nodes 'edges '()))
+(@check-equal? (edge-counts d_inst 1) '(4))
+(run d_int #:scope ([Node 2 2]) #:target (card edges))
+(@check-equal? (edge-counts d_int 1) '(0))

@@ -747,32 +747,47 @@
               (~optional (~or "lone" "some" "one" "two" "set"))))
     (pattern ((~datum ArrowOp) "*")))
 
+  ; Error if an int-optimization run is given a target mode.
+  (define (tomf-int-mode-error kind mode-stx)
+    (with-syntax ([loc (build-source-location mode-stx)])
+      (quasisyntax/loc mode-stx
+        (raise-forge-error
+         #:msg (format "~a does not take a target mode (~a)." #,kind '#,mode-stx)
+         #:context loc))))
+
   ; TOMF annotation on a `run`  
   (define-syntax-class TOMFClass
     (pattern ((~datum TOMFParams)
               (~datum "target_pi")
-              tgt_b:BoundsClass)
+              tgt_b:BoundsClass
+              (~optional mode:NameClass))
       ; This syntax takes the same form as a partial-instance block. These may refer to other
       ; instance blocks, so the dependencies need to be resolved by `make-inst`. The resulting
       ; Inst struct then needs to be converted to inst-hash format. (The restriction that the
       ; partial instance be exact-bounds only is checked by the final conversion step, which
       ; is done in sigs-functional.)
       #:attr translate_tgt #`(make-inst (flatten (list #,@#'tgt_b.translate)))
-      #:attr translate_mode #'close_noretarget)
+      ; Default to option target_mode, if none given explicitly in the command.
+      #:attr translate_mode (attribute mode.name)
+      #:attr mode_error #f)
 
     ; The syntax for int optimization doesn't expect a partial instance, but rather a
     ; {}-delimited integer expression.
     (pattern ((~datum TOMFParams)
               (~datum "minimize_int")
-              tgt_ie:BlockClass)
+              tgt_ie:BlockClass
+              (~optional mode:NameClass))
       #:attr translate_tgt #'tgt_ie
-      #:attr translate_mode #'close_noretarget)
+      #:attr translate_mode #'close_noretarget
+      #:attr mode_error (and (attribute mode) (tomf-int-mode-error "minimize_int" #'mode.name)))
 
     (pattern ((~datum TOMFParams)
               (~datum "maximize_int")
-              tgt_ie:BlockClass)
+              tgt_ie:BlockClass
+              (~optional mode:NameClass))
       #:attr translate_tgt #'tgt_ie
-      #:attr translate_mode #'far_noretarget)  )
+      #:attr translate_mode #'far_noretarget
+      #:attr mode_error (and (attribute mode) (tomf-int-mode-error "maximize_int" #'mode.name)))  )
 
 
   ; CompareOp : IN-TOK | EQ-TOK | LT-TOK | GT-TOK | LEQ-TOK | GEQ-TOK | EQUIV-TOK | IS-TOK | NI-TOK
@@ -1068,6 +1083,7 @@
                  [name #`(~? name.name #,(make-temporary-name stx))]
                  [preds #'(~? pred.name preds)])
     #`(begin
+       (~? tomf.mode_error)
        #,(syntax/loc stx (cmd-type name (~? (~@ #:preds [preds]))
                       (~? (~@ #:scope scope.translate))
                       (~? (~@ #:default-scope scope.default-scope))

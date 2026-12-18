@@ -251,6 +251,7 @@
     (list "target-wrong-solver.frg" #rx"target-wrong-solver.frg:8:[^\n]*option problem_type target requires the CaDiCaL or PMaxSAT4J solver, but option solver was SAT4J")
     (list "target-outside-bounds-lower.frg" #rx"target-outside-bounds-lower.frg:7:[^\n]*The target for Node does not fit the bounds given. The bounds require `Node1, `Node2, which the target excludes")
     (list "target-outside-bounds-atom.frg" #rx"target-outside-bounds-atom.frg:7:[^\n]*The target for Node does not fit the bounds given. The target contains `Node2, which the bounds exclude")
+    (list "target-mode-after-minimize.frg" #rx"target-mode-after-minimize.frg:8:39[^\n]*minimize_int does not take a target mode \\(far_noretarget\\)")
     (list "field-too-large-for-solver.frg" #rx"field-too-large-for-solver.frg:8:[^\n]*Field queens of Board has arity 4, with 261 atoms \\(including integers\\) in this run. The solver supports arity 4 only up to 215 atoms in total")
     (list "quant-over-set.frg" #rx"quant-over-set.frg:7:10.*Unsupported use of `set` in the declaration of X.*effectively existential")
     (list "paren-application.frg" #rx"paren-application.frg:5:31.*use square brackets: p\\[x\\], not p\\(x\\)")

@@ -92,7 +92,25 @@ tomf_test_close_noretarget_close_k3_with_pi_bounds: run {}
 // tomf_test_hamming_noNode: run {}
 //   target_pi {no Node} hamming_cover
 
-// TODO: at present, the extra relations taint the state for all runs
+// Check: modes given in run command change target mode for the run.
+inst noNodes { no Node }
+tomf_test_sfx_far_noretarget_noNode: run {} for 2 Node
+  target_pi {no Node} far_noretarget
+tomf_test_sfx_far_noretarget_named: run {} for 2 Node
+  target_pi noNodes far_noretarget
+tomf_test_sfx_close_retarget_noNode: run {} for 2 Node
+  target_pi {no Node} close_retarget
+tomf_test_sfx_far_retarget_noNode: run {} for 2 Node
+  target_pi {no Node} far_retarget
+
+// If target_mode option exists, it applies to target_pi runs, overridden by run-level
+option target_mode far_noretarget
+tomf_test_opt_far_noretarget_noNode: run {} for 2 Node
+  target_pi {no Node}
+tomf_test_opt_overridden_noNode: run {} for 2 Node
+  target_pi {no Node} close_noretarget
+option target_mode close_noretarget
+
 
 //////////////////////
 // Int Minimization //
@@ -119,7 +137,6 @@ tomf_test_close_noretarget_int_totalWeight4: run {} for exactly 2 Node
 tomf_test_close_noretarget_int_totalWeight4_6Node: run {} for 6 Node
   minimize_int {sum m: Node | sum n: Node | m.edges[n]} 
 
-// TODO: into .rkt
 // What happens if we ask for all edges to have -8 weight? 
 //   With no_overflow on, this instance is _rejected_.
 tomf_test_close_noretarget_int_totalWeight4_force_many_min: run {
@@ -149,3 +166,19 @@ tomf_test_far_noretarget_int_totalWeight4: run {} for exactly 2 Node
   maximize_int {sum m: Node | sum n: Node | m.edges[n]}
 
 ///////////////////////////////////////////
+
+// Cannot use target_mode if minimize_int 
+option target_mode far_noretarget
+tomf_test_opt_far_minimize_numNode: run {} for 2 Node
+  minimize_int {#Node}
+option target_mode close_noretarget
+
+// A target on a check will steer the counterexample.
+tomf_test_check_close_noNode: check {#Node < 2} for 3 Node
+  target_pi {no Node}
+tomf_test_check_minimize_numNode: check {#Node < 2} for 3 Node
+  minimize_int {#Node}
+
+// Re-running after an int-optimization run won't carry the "gadget" relations used for int-opt encoding.
+tomf_test_after_int_noNode: run {} for 2 Node
+  target_pi {no Node}

@@ -605,6 +605,8 @@
          ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
          ; If the run has asked for an _integer expression_ to be targeted,
          ; augment the run with a "gadget" which must appear in the relational bounds.
+         ; The gadget's helper sig and relations go into only *THIS* run's state.
+         (define gadget-state (box curr-state))
          (define-values (target-pi bounds-maybe-with-gadget preds-maybe-with-gadget)
            (~?
             (cond
@@ -615,8 +617,9 @@
                ; curr-state should be a box. But that would be a wide-ranging change,
                ; so instead provide a getter lambda so call-by-value works for us.
                (build-int-opt-gadget target-pi-or-int run-scope run-bounds run-preds
-                                     (lambda () curr-state)
-                                     update-state! state-add-sig state-add-relation)]
+                                     (lambda () (unbox gadget-state))
+                                     (lambda (s) (set-box! gadget-state s))
+                                     state-add-sig state-add-relation)]
               [else
                (raise-forge-error #:msg (format "Unexpected target type: ~a" target-pi-or-int)
                                   #:context name)])
@@ -625,12 +628,16 @@
          (define run-target
            (if target-pi
                (Target target-pi
-                       (~? 'target-distance 'close_noretarget))
+                       ; Defaults: int targets are minimized; pi-targets use target_mode
+                       (~? 'target-distance
+                           (if (eq? preds-maybe-with-gadget run-preds)
+                               (hash-ref (current-options) 'target_mode)
+                               'close_noretarget)))
                #f))
          ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
          ;; Use current-options parameter so tests can snapshot options at definition time.
          ;; The state gets current sigs/preds/etc, but options from the parameter.
-         (define run-state (struct-copy State curr-state [options (current-options)])) 
+         (define run-state (struct-copy State (unbox gadget-state) [options (current-options)])) 
          (define run-command #'#,command)
          (define name
            (run-from-state run-state
@@ -882,14 +889,19 @@
              (~optional (~seq #:preds (pred ...)))
              (~optional (~seq #:scope ((sig:id (~optional lower:nat #:defaults ([lower #'0])) upper:nat) ...)))
              (~optional (~seq #:default-scope default-scope:nat))
-             (~optional (~seq #:bounds (bound ...)))) ...)
+             (~optional (~seq #:bounds (bound ...)))
+             ; A target for a check steers toward certain counterexamples.
+             (~optional (~seq #:target target))
+             (~optional (~seq #:target-distance target-distance))) ...)
      (with-syntax* ([pred-conj (syntax/loc stx (&& (~? (~@ pred ...))))]
                     [neg-pred-conj (syntax/loc stx (! pred-conj))])
        (quasisyntax/loc stx
          (run name (~? (~@ #:preds [neg-pred-conj]))
               (~? (~@ #:scope ([sig lower upper] ...)))
               (~? (~@ #:default-scope default-scope))
-              (~? (~@ #:bounds (bound ...))))))]))
+              (~? (~@ #:bounds (bound ...)))
+              (~? (~@ #:target target))
+              (~? (~@ #:target-distance target-distance)))))]))
 
 
 ; Exprimental: Run in the context of a given external Forge spec
