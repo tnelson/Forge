@@ -43,8 +43,8 @@ test.describe('Sterling Navigation', () => {
     await selectAndRunCommand(page, 'simpleRun');
     await page.waitForTimeout(2000);
 
-    // Verify instance history shows the first run
-    await expect(page.getByText(/from: 'simpleRun'/)).toBeVisible({ timeout: 5000 });
+    // Verify the active command in the graph header
+    await expect(page.getByTitle('simpleRun', { exact: true })).toBeVisible({ timeout: 5000 });
 
     // Now select and run second command (first combobox is run selector)
     const runSelect = page.getByRole('combobox').first();
@@ -57,8 +57,8 @@ test.describe('Sterling Navigation', () => {
     await expect(page.locator('svg').first()).toBeVisible({ timeout: 20000 });
     await page.waitForTimeout(2000);
 
-    // Verify instance history now shows the second run (instance number may vary)
-    await expect(page.getByText(/from: 'connectedRun'/)).toBeVisible({ timeout: 5000 });
+    // Verify the header follows the selected command
+    await expect(page.getByTitle('connectedRun', { exact: true })).toBeVisible({ timeout: 5000 });
   });
 
   test('run selector shows all available runs', async ({ page }) => {

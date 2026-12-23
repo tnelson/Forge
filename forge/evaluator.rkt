@@ -17,7 +17,7 @@
 
 ; TODO: instance isn't used
 ;  always evaluates with respect to solver's current state
-(define (evaluate run instance expression)
+(define (evaluate run instance expression #:state [state 0])
   (unless (is-sat? run)
     (raise-user-error (format "Can't evaluate on unsat run. Expression: ~a" expression)))
   (define-values (expr-name interpretter)
@@ -45,6 +45,17 @@
           [else
            (error (format "Forge: unexpected input type to evaluate: ~a" expression))]))
 
+  ;; The CLI evaluates at state zero. Shift the checked query as a whole,
+  ;; so temporal operators inside it retain their usual trace semantics.
+  ;; Integers round-trip through a singleton relation for the shift.
+  (define (shift op expr)
+    (for/fold ([v expr]) ([_ (in-range state)]) (op v)))
+  (define query
+    (cond [(zero? state) expression]
+          [(node/formula? expression) (shift next_state/func expression)]
+          [(node/expr? expression) (shift prime/func expression)]
+          [else (sum/func (shift prime/func (sing/func expression)))]))
+
   (define all-rels (get-all-rels run))
   (define atom-names (Run-atoms run))
 
@@ -54,7 +65,7 @@
     (pardinus:print-cmd "(with ~a" (Run-name run))
     ; which expression? define it.
     (pardinus:print-cmd-cont "(~a " expr-name)
-    (interpretter run expression all-rels atom-names '())
+    (interpretter run query all-rels atom-names '())
     (pardinus:print-cmd ")")
     ; call the engine's evaluator on that expression
     (pardinus:print-cmd "(evaluate ~a)" expr-name)
