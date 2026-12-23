@@ -145,6 +145,38 @@ else
   fi
 fi
 
+if [[ ! -f "$source_dir/index.html" || ! -f "$source_dir/main.bundle.js" ]]; then
+  echo "Missing Sterling entry point. Keeping current build." >&2
+  exit 1
+fi
+
+# Keep the viewer usable offline. Reuse our pinned D3 on subsequent updates.
+# See d3.LICENSE.txt for the license of D3 v4.13.0.
+d3_url="https://d3js.org/d3.v4.min.js"
+if grep -Fq "$d3_url" "$source_dir/index.html"; then
+  d3_file="vendor/d3.v4.min.js"
+  d3_sha256="8585db4092b8a9d26201e0d58e343d1b40fa034c4b9c343878923d7649bb1699"
+  mkdir -p "$source_dir/vendor"
+  if [[ -f "$TARGET_DIR/$d3_file" ]]; then
+    cp "$TARGET_DIR/$d3_file" "$source_dir/$d3_file"
+  elif command -v curl >/dev/null 2>&1; then
+    curl -fsSL -o "$source_dir/$d3_file" "$d3_url"
+  else
+    wget -O "$source_dir/$d3_file" "$d3_url"
+  fi
+  if command -v sha256sum >/dev/null 2>&1; then
+    digest="$(sha256sum "$source_dir/$d3_file")"
+  else
+    digest="$(shasum -a 256 "$source_dir/$d3_file")"
+  fi
+  if [[ "${digest%% *}" != "$d3_sha256" ]]; then
+    echo "Unexpected D3 checksum. Keeping current build." >&2
+    exit 1
+  fi
+  sed 's|https://d3js\.org/d3\.v4\.min\.js|vendor/d3.v4.min.js|g' "$source_dir/index.html" > "$tmp_dir/offline.html"
+  mv "$tmp_dir/offline.html" "$source_dir/index.html"
+fi
+
 echo "Replacing ${TARGET_DIR} with contents from ${source_dir}"
 rm -rf "$TARGET_DIR"
 mkdir -p "$TARGET_DIR"

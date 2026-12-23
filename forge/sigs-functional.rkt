@@ -38,7 +38,7 @@
 
 ; Commands
 (provide make-sig make-relation make-inst)
-(provide run-from-state
+(provide run-from-state call-with-run-predicates
          make-run
          check-from-state
          make-check
@@ -516,6 +516,23 @@
          options
          run-map))
 
+;; Replaying an inst must reapply its breakers and piecewise bounds to the
+;; *input* scope. The normalized Run-spec alone cannot recover those inputs.
+;; Keep the evaluated arguments for the lifetime of the original run.
+(define run-inputs (make-weak-hasheq))
+
+(define (call-with-run-predicates original preds proc)
+  (unless (eq? 'pardinus (get-option original 'backend))
+    (raise-user-error "Replaying an instance requires the Pardinus backend."))
+  (define inputs (hash-ref run-inputs original))
+  (define trial
+    (run-from-state (get-state original) #:name (gensym 'trial)
+                    #:scope (car inputs) #:bounds (cdr inputs) #:preds preds
+                    #:command (Run-command original)))
+  (dynamic-wind void
+                (lambda () (proc trial (tree:get-value (Run-result trial))))
+                (lambda () (close-run trial))))
+
 (define (run-from-state state #:name [name 'unnamed-run]
                         #:preds [preds (list)]
                         #:scope [scope-input (list)]
@@ -681,7 +698,9 @@
   (define-values (result atoms server-ports kodkod-currents kodkod-bounds) 
                  (send-to-solver spec command #:run-name name))
   
-  (Run name command spec result server-ports atoms kodkod-currents kodkod-bounds (box #f)))
+  (define run (Run name command spec result server-ports atoms kodkod-currents kodkod-bounds (box #f)))
+  (hash-set! run-inputs run (cons scope-input bounds-input))
+  run)
 
 
 ;; NOTE WELL: make sure not to re-use run names; this will cause an 
@@ -977,7 +996,8 @@
                        (get-bitwidth
                         (Run-run-spec run)) 
                        empty
-                       get-contrast-model-generator))))
+                       get-contrast-model-generator
+                       #:model-namespace (lambda () (namespace-anchor->namespace (nsa)))))))
 
 (define (solution-diff s1 s2)
   (map instance-diff (Sat-instances s1) (Sat-instances s2)))

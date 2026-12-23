@@ -1,0 +1,143 @@
+#lang racket/base
+(require rackunit racket/list racket/runtime-path racket/string json
+         (submod forge/server/forgeserver test-support)
+         "placement.frg" "../../../near-miss.rkt"
+         (only-in forge/lang/ast deparse)
+         (only-in forge/sigs-structs Run-result Sat? Sat-instances Unsat)
+         (prefix-in tree: forge/utils/lazy-tree))
+
+(define-runtime-path model "placement.frg")
+(define ns (module->namespace model))
+(define (result r) (tree:get-value (Run-result r)))
+(define (diagnose r [pins '()] [previous '()])
+  (find-near-miss r (result r) pins ns previous))
+
+(check-true (near-miss-available? placement (result placement)))
+(check-false (near-miss-available? ordinary (result ordinary)))
+(check-false (near-miss-available? placement (Unsat #f '() 'no-more-instances)))
+
+(define-values (w dropped evidence) (diagnose placement '(0)))
+(check-true (Sat? w))
+(check-equal? dropped '(1))
+(define v (first evidence))
+(define-values (fixed rules) (near-miss-rules placement))
+(check-eq? (relaxed-formula-formula v) (second rules))
+(for ([c (relaxed-formula-cases v)])
+  (define d (first (hash-ref c 'bindings)))
+  (define e (first (hash-ref c 'evaluations)))
+  (check-equal? (deparse (hash-ref d 'variable)) "d")
+  (check-equal? (hash-ref e 'multiplicity) 'lone)
+  (check-equal? (hash-ref e 'relation) "copies")
+  (check-true (>= (length (hash-ref e 'tuples)) 2))
+  (for ([t (hash-ref e 'tuples)])
+    (check-equal? (car t) (hash-ref d 'atom))
+    (check-not-false (member t (hash-ref (first (Sat-instances w)) 'copies)))))
+
+(define (explanations run pins)
+  (let loop ([previous '()])
+    (define-values (w ids evidence) (diagnose run pins previous))
+    (when (member ids previous) (error 'test "Duplicate explanation: ~a" ids))
+    (if w (loop (cons ids previous)) (reverse previous))))
+(check-equal? (sort (explanations placement '()) < #:key car) '((0) (1)))
+(check-equal? (explanations placement '(0)) '((1)))
+(check-equal? (explanations placement '(0 1)) '())
+(define-values (goals assumptions) (near-miss-rules safety))
+(check-equal? (length goals) 1)
+(check-equal? (explanations safety '()) '((0)))
+;; Two independent conflicts have four incomparable minimal corrections.
+(check-equal? (sort (explanations independent '()) string<? #:key (lambda (x) (format "~a" x)))
+              '((0 2) (0 3) (1 2) (1 3)))
+
+(for ([r (list bounded inlineBound)])
+  (define-values (chain _ evidence) (diagnose r))
+  (check-true (Sat? chain))
+  (check-equal? (length (hash-ref (first (Sat-instances chain)) 'next)) 2))
+(define-values (with-bound partial-ids partial-evidence) (diagnose partial '(0)))
+(define bound-instance (first (Sat-instances with-bound)))
+(check-not-false (member '(Alpha Beta) (hash-ref bound-instance 'next)))
+(check-equal? (length (hash-ref bound-instance 'Node)) 2)
+(check-equal? partial-ids '(1))
+
+;; Return every counterbinding and the complete field tuples, including arity > 2.
+(define-values (wide-witness wide-ids wide-evidence) (diagnose wide '(0)))
+(define cases (relaxed-formula-cases (first wide-evidence)))
+(check-equal? (length cases) 2)
+(define entries (hash-ref (first (Sat-instances wide-witness)) 'entries))
+(for ([c cases])
+  (define a (hash-ref (first (hash-ref c 'bindings)) 'atom))
+  (define e (first (hash-ref c 'evaluations)))
+  (check-equal? (hash-ref e 'relation) "entries")
+  (check-equal? (length (hash-ref e 'value)) 9)
+  (check-equal? (hash-ref e 'tuples) (map (lambda (row) (cons a row)) (hash-ref e 'value)))
+  (for ([row (hash-ref e 'tuples)]) (check-not-false (member row entries))))
+
+;; Exercise the same protocol for an initial search, Next, and a refinement.
+(define (report pins [previous '()])
+  (define payload (hash 'id "1" 'context (hash 'keep pins 'previous previous)))
+  (define msg (near-miss-response placement (result placement) "1" payload
+                                 (lambda (_) "") void))
+  (define row (first (hash-ref (hash-ref (string->jsexpr msg) 'payload) 'enter)))
+  (hash-ref row 'nearMiss))
+
+(define clauses (hash-ref (near-miss-options placement) 'rules))
+(check-equal? (map (lambda (r) (hash-ref r 'predicate)) clauses) '("stored" "separated"))
+(check-equal? (hash-ref (second clauses) 'text) "all d: Disk | lone d.copies")
+(define page1 (report '()))
+(check-equal? (hash-ref page1 'more) "available")
+(define violation (first (hash-ref page1 'violations)))
+(check-equal? (hash-ref violation 'formula) (second clauses))
+(define evaluation (first (hash-ref (first (hash-ref violation 'cases)) 'evaluations)))
+(check-true (string-contains? (hash-ref evaluation 'expression) "d.copies"))
+(define page2 (report '() (hash-ref page1 'previous)))
+(check-equal? (hash-ref page2 'more) "exhausted")
+(check-equal? (hash-ref page2 'previous) '((0) (1)))
+(check-equal? (hash-ref (report '(1)) 'more) "exhausted")
+(define failed (report '(0 1)))
+(check-equal? (hash-ref failed 'reason) "fixed-unsat")
+(check-equal? (hash-ref failed 'keep) '(0 1))
+
+;; Splitting a universal conjunction retains the same bound variables on
+;; each clause. With an empty domain both clauses still hold vacuously.
+(check-equal? (sort (explanations perDiskRun '()) < #:key car) '((0) (1)))
+(check-equal? (sort (explanations emptyDomain '()) < #:key car) '((0) (1) (2)))
+(check-equal? (explanations sharedWitness '()) '((0)))
+(check-equal? (sort (explanations nested '()) < #:key car) '((0) (1)))
+(define per-disk-rules (hash-ref (near-miss-options perDiskRun) 'rules))
+(check-equal? (map (lambda (r) (hash-ref r 'predicate)) per-disk-rules) '("perDisk" "perDisk"))
+(check-equal? (map (lambda (r) (hash-ref r 'text)) per-disk-rules)
+              '("all d: Disk | some d.copies" "all d: Disk | no d.copies"))
+(check-equal? (hash-ref (second per-disk-rules) 'line)
+              (add1 (hash-ref (first per-disk-rules) 'line)))
+(define-values (per-w per-ids per-evidence) (diagnose perDiskRun '(0)))
+(check-equal? per-ids '(1))
+(check-equal? (length (relaxed-formula-cases (first per-evidence))) 2)
+
+;; Don't report the antecedent itself as evidence of a failed implication.
+(define-values (impl-w impl-ids impl-evidence) (diagnose implication '(0)))
+(define consequent (first (hash-ref (first (relaxed-formula-cases (first impl-evidence))) 'evaluations)))
+(check-equal? (hash-ref consequent 'multiplicity) 'no)
+(check-equal? (hash-ref consequent 'relation) "copies")
+(check-not-equal? (hash-ref consequent 'tuples) '())
+(define-values (n-w n-ids n-evidence) (diagnose nestedBindings '(0)))
+(define n-case (first (relaxed-formula-cases (first n-evidence))))
+(check-equal? (map (lambda (b) (deparse (hash-ref b 'variable))) (hash-ref n-case 'bindings)) '("d" "r"))
+(check-equal? (hash-ref (first (hash-ref n-case 'evaluations)) 'relation) "copies")
+
+;; Batch growth may cross several conflicts. Check lookahead on every page
+;; with and without pins, even when previous requirements were rejected.
+(for ([pinned '(() (1) (2) (4) (5) (1 5) (2 4))])
+  (define expected (filter (lambda (xs) (not (ormap (lambda (i) (member i pinned)) xs)))
+                           '((1 2) (1 5) (2 4) (4 5))))
+  (let loop ([remaining expected] [previous '()])
+    (define-values (sat dropped ev more?) (find-near-miss/page several (result several) pinned previous))
+    (cond [(null? remaining) (check-false sat) (check-false more?)]
+          [else
+           (check-not-false (member dropped remaining))
+           (check-equal? more? (pair? (cdr remaining)))
+           (when (member dropped remaining)
+             (loop (remove dropped remaining) (cons dropped previous)))])))
+
+;; Keep the local call site without offering to rewrite the imported body.
+(define from-library (hash-ref (near-miss-options fromLibrary) 'rules))
+(check-equal? (map (lambda (r) (hash-ref r 'text)) from-library) '("libraryConflict"))
+(check-equal? (explanations fromLibrary '()) '((0)))

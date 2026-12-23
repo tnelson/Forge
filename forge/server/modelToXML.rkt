@@ -5,13 +5,22 @@
          forge/shared
          racket/path
          (prefix-in @ (only-in racket > - +))
-         (only-in racket/port port->string)
+         (only-in racket/file file->string)
          racket/hash
          (only-in racket first second rest empty empty? remove-duplicates curry
-                         port->lines mutable-set set-subtract set->list set-union!
+                         mutable-set set-subtract set->list set-union!
                          list->mutable-set filter-not range))
 
-(provide solution-to-XML-string)
+(provide solution-to-XML-string model-source sterling-viz-to-xml)
+
+;; Source locations refer to the model at the start of the session.
+;; Share the same text between the XML and the clause descriptions.
+(define (model-source files filepath)
+  (and (path-string? filepath)
+       (hash-ref! files (path->complete-path filepath)
+         (lambda ()
+           (with-handlers ([exn:fail:filesystem? (lambda (_) #f)])
+             (regexp-replace* #rx"\r\n?" (file->string filepath) "\n"))))))
 
 (define (atom-to-XML-string atom)
   (string-append "<atom label=\"" (format "~a" atom) "\"/>"))
@@ -84,18 +93,27 @@
 
 ; Possibly annotate the XML with instructions on where to find visualization info.
 ; The option supports a _list_ of files, so Racket needs to disambiguate. 
-(define (sterling-viz-to-xml run-options)
+(define (sterling-viz-to-xml run-options filepath)
   ; The dedicated 'sterling_viz option holds the viz file(s); it applies regardless of the
   ; Sterling open mode (browser/headless/webview). For backward compatibility, fall back to a
   ; legacy viz path/list left in 'run_sterling (its string/list form).
   (define sv-opt (and run-options (hash-ref run-options 'sterling_viz #f)))
   (define rs-opt (and run-options (hash-ref run-options 'run_sterling #f)))
-  (define viz-opt (or sv-opt
-                      (and (or (string? rs-opt) (list? rs-opt)) rs-opt)))
+  ;; Only discover declarative layouts automatically. Executable scripts
+  ;; still require an explicit path.
+  (define viz-opt
+    (or sv-opt
+        (and (or (list? rs-opt)
+                 (and (string? rs-opt) (not (member rs-opt '("on" "off" "serve" "headless")))))
+             rs-opt)
+        (and (equal? (path-get-extension filepath) #".frg")
+             (file-exists? filepath)
+             (let ([layout (path-replace-extension filepath #".cnd")])
+               (and (file-exists? layout) (path->string layout))))))
   (define (single-path-to-xml p)
     (cond [(and (string? p) (file-exists? p))
            ; the forge expander makes this an absolute path (see OptionDecl)
-           (define vis-text (port->string (open-input-file p) #:close? #t))
+           (define vis-text (file->string p))
            (cond [(or (equal? (path-get-extension p) #".js")
                       (equal? (path-get-extension p) #".ts"))
                   (format " <visualizer script=\"~a\" />" (clean vis-text))]
@@ -110,21 +128,23 @@
            ""]
           [else
            ""]))
+  (define (load-layout path)
+    (with-handlers ([exn:fail:filesystem?
+                     (lambda (e) (eprintf "Ignoring visualizer ~a (~a)~n" path (exn-message e)) "")])
+      (single-path-to-xml path)))
   (cond
     [(not run-options) ""]
-    [(string? viz-opt) (single-path-to-xml viz-opt)]
-    [(list? viz-opt) (apply string-append (map single-path-to-xml viz-opt))]
+    [(string? viz-opt) (load-layout viz-opt)]
+    [(list? viz-opt) (apply string-append (map load-layout viz-opt))]
     [else ""]))
 
 (define (clean ele)
   (cond
-    [(string? ele) 
-     (string-replace
-      (string-replace
-       (string-replace
-        (string-replace
-         (string-replace ele "\"" "&quot;") ">" "&gt;") "<" "&lt;") "&" "&amp;") "\n" "&#xA;")]
-    [(node? ele) (deparse ele)]
+    [(string? ele)
+     (for/fold ([text ele]) ([c '("&" "\"" ">" "<" "\n" "\r" "\t")]
+                             [entity '("&amp;" "&quot;" "&gt;" "&lt;" "&#xA;" "&#xD;" "&#x9;")])
+       (string-replace text c entity))]
+    [(node? ele) (clean (deparse ele))]
     [else ele]))
 
 (define (agg-lines lines)
@@ -143,7 +163,13 @@
 
 (define (solution-to-XML-string soln relation-map name command filepath bitwidth forge-version
                                 #:tuple-annotations [tuple-annotations (hash)]
-                                #:run-options [run-options #f])    
+                                #:run-options [run-options #f]
+                                #:source [source (model-source (make-hash) filepath)]
+                                #:visualizer [visualizer (sterling-viz-to-xml run-options filepath)])
+  (define filename (clean (format "~a" filepath)))
+  (define (source-xml)
+    (define text (or source (format "// Couldn't open source file (~a). Is the file saved?" filepath)))
+    (format "<source filename=\"~a\" content=\"~a\"></source>\n" filename (clean text)))
   (define data
     (cond
       [(Sat? soln) ; if satisfiable, can report relations
@@ -177,7 +203,12 @@
                 (format "~a=\"~a\""
                         (first md)
                         (second md)))
-              (Sat-metadata soln))
+              ;; Preserve Forge metadata and supply the Alloy trace length
+              ;; used by XML consumers when navigating the loop.
+              (let ([metadata (Sat-metadata soln)])
+                (if (and (assq 'loop metadata) (not (assq 'tracelength metadata)))
+                    (cons (list 'tracelength (length (Sat-instances soln))) metadata)
+                    metadata)))
          " ")
         ""))
   
@@ -186,7 +217,7 @@
     ;(printf "instance-prologue: ~a~n" idx)
     (string-append 
      "<instance bitwidth=\"" (number->string bitwidth) "\" maxseq=\"-1\" command=\""
-     command-for-display "\" filename=\"" filepath
+     command-for-display "\" filename=\"" filename
      
      "\" version=\"" forge-version "\" "
      maybe-temporal-metadata
@@ -231,11 +262,7 @@ here-string-delimiter
                         "<atom label=\"Unsatisfiable\"/>"
                         "</sig>\n"
                         "\n</instance>\n"
-                        "<source filename=\"" filepath "\" content=\""
-                           (with-handlers ([exn:fail:filesystem:errno?
-                                            (λ (exn) (format "// Couldn't open source file (~a) (info: ~a). Is the file saved?" filepath (exn:fail:filesystem:errno-errno exn)))])
-                             (clean (agg-lines (port->lines (open-input-file filepath)))))
-                           "\"></source>\n"
+                        (source-xml)
                         "</alloy>")]
 
         ; ** Special display for "out of instances" vs. "unsat" **
@@ -256,15 +283,10 @@ here-string-delimiter
         [else
          ; Sat!
          ; We have a LIST of instances in data
-         (define vis-xml (sterling-viz-to-xml run-options))
          (define epilogue (string-append
                            "\n"
-                           "<source filename=\"" filepath "\" content=\""
-                           (with-handlers ([exn:fail:filesystem:errno?
-                                            (λ (exn) (format "// Couldn't open source file (~a) (info: ~a). Is the file saved?" filepath (exn:fail:filesystem:errno-errno exn)))])
-                             (clean (agg-lines (port->lines (open-input-file filepath)))))
-                           "\"></source>\n"
-                           vis-xml
+                           (source-xml)
+                           visualizer
                            "</alloy>"))         
          (define message
            (string-append

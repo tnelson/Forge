@@ -1,0 +1,3 @@
+# Test XML escaping of "<&>"
+directives:
+  - flag: hideDisconnectedBuiltIns

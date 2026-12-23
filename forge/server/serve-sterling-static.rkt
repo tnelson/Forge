@@ -44,7 +44,10 @@
      #:confirmation-channel confirm-chan))
   (define port (async-channel-get confirm-chan))
 
-  (cond [(string? port)
+  (cond [(exn? port)
+         (stop-static-server)
+         (raise-user-error 'Sterling "Could not start static server. ~a" (exn-message port))]
+        [(string? port)
          (printf "NO PORTS AVAILABLE. Unable to serve Sterling static files. You may be able to manually load Sterling's index.html here:~n~a~n"
                  (string-append (path->string sterling-index) "?" (number->string provider-port)))]
         [else
